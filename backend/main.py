@@ -9,11 +9,23 @@ from backend.db import (
     delete_quiz,
     get_all_courses,
     get_all_quizzes,
+    get_course_by_id,
     save_course,
     save_quiz,
 )
-from backend.llm import AIServiceError, generate_course, generate_quiz
-from backend.models import CourseRequest, QuizRequest, SavedCourse, SavedQuiz
+from backend.llm import (
+    AIServiceError,
+    generate_course,
+    generate_quiz,
+    generate_quiz_from_course,
+)
+from backend.models import (
+    CourseQuizRequest,
+    CourseRequest,
+    QuizRequest,
+    SavedCourse,
+    SavedQuiz,
+)
 
 load_dotenv()
 
@@ -46,7 +58,11 @@ def read_root():
 @app.post("/generate-quiz", response_model=SavedQuiz)
 def create_quiz(request: QuizRequest):
     try:
-        quiz = generate_quiz(topic=request.topic, num_questions=request.num_questions)
+        quiz = generate_quiz(
+            topic=request.topic,
+            num_questions=request.num_questions,
+            difficulty=request.difficulty,
+        )
         return save_quiz(quiz.model_dump())
     except AIServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -57,8 +73,28 @@ def create_quiz(request: QuizRequest):
 @app.post("/generate-course", response_model=SavedCourse)
 def create_course(request: CourseRequest):
     try:
-        course = generate_course(topic=request.topic, num_modules=request.num_modules)
+        course = generate_course(
+            topic=request.topic,
+            num_modules=request.num_modules,
+            difficulty=request.difficulty,
+        )
         return save_course(course.model_dump())
+    except AIServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/courses/{course_id}/generate-quiz", response_model=SavedQuiz)
+def create_quiz_from_course(course_id: str, request: CourseQuizRequest):
+    try:
+        course = get_course_by_id(course_id)
+        if not course:
+            raise HTTPException(status_code=404, detail="Course not found")
+        quiz = generate_quiz_from_course(
+            course=course, num_questions=request.num_questions
+        )
+        return save_quiz(quiz.model_dump())
     except AIServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except DatabaseError as exc:

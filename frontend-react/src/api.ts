@@ -1,4 +1,4 @@
-import type { SavedCourse, SavedQuiz } from "./types";
+import type { Difficulty, SavedCourse, SavedQuiz } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 
@@ -21,26 +21,48 @@ async function handleResponse<T>(res: Response): Promise<T> {
 
 export async function generateQuiz(
   topic: string,
-  numQuestions: number
+  numQuestions: number,
+  difficulty: Difficulty
 ): Promise<SavedQuiz> {
   const res = await fetch(`${API_BASE}/generate-quiz`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ topic, num_questions: numQuestions }),
+    body: JSON.stringify({
+      topic,
+      num_questions: numQuestions,
+      difficulty,
+    }),
   });
   return handleResponse<SavedQuiz>(res);
 }
 
 export async function generateCourse(
   topic: string,
-  numModules: number
+  numModules: number,
+  difficulty: Difficulty
 ): Promise<SavedCourse> {
   const res = await fetch(`${API_BASE}/generate-course`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ topic, num_modules: numModules }),
+    body: JSON.stringify({
+      topic,
+      num_modules: numModules,
+      difficulty,
+    }),
   });
   return handleResponse<SavedCourse>(res);
+}
+
+export async function generateQuizFromCourse(
+  courseId: string,
+  numQuestions = 5
+): Promise<SavedQuiz> {
+  const res = await fetch(`${API_BASE}/courses/${courseId}/generate-quiz`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ num_questions: numQuestions }),
+  });
+  return handleResponse<SavedQuiz>(res);
 }
 
 export async function fetchQuizzes(): Promise<SavedQuiz[]> {

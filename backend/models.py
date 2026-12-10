@@ -1,9 +1,17 @@
-from pydantic import BaseModel, Field
+from typing import Literal
+from pydantic import BaseModel, Field, model_validator
+
+Difficulty = Literal["Beginner", "Intermediate", "Advanced"]
 
 
 # --- Quiz Models ---
 class QuizRequest(BaseModel):
     topic: str = Field(..., min_length=2, max_length=150)
+    num_questions: int = Field(default=5, ge=1, le=15)
+    difficulty: Difficulty = "Beginner"
+
+
+class CourseQuizRequest(BaseModel):
     num_questions: int = Field(default=5, ge=1, le=15)
 
 
@@ -12,6 +20,14 @@ class QuizQuestion(BaseModel):
     options: list[str]
     correct_answer: str
     explanation: str
+
+    @model_validator(mode="after")
+    def validate_options_and_answer(self) -> "QuizQuestion":
+        if len(self.options) != 4:
+            raise ValueError("Each question must have exactly 4 options.")
+        if self.correct_answer not in self.options:
+            raise ValueError("correct_answer must match one of the 4 options.")
+        return self
 
 
 class Quiz(BaseModel):
@@ -31,6 +47,7 @@ class SavedQuiz(Quiz):
 class CourseRequest(BaseModel):
     topic: str = Field(..., min_length=2, max_length=150)
     num_modules: int = Field(default=4, ge=1, le=8)
+    difficulty: Difficulty = "Beginner"
 
 
 class Lesson(BaseModel):

@@ -71,31 +71,67 @@ def _generate_structured_json(prompt: str, schema: type[BaseModel]) -> BaseModel
         raise AIServiceError(f"AI JSON did not match expected structure: {exc}") from exc
 
 
-def generate_quiz(topic: str, num_questions: int = 5) -> Quiz:
+def generate_quiz(
+    topic: str, num_questions: int = 5, difficulty: str = "Beginner"
+) -> Quiz:
     prompt = f"""
-    Create a clear multiple-choice quiz about: "{topic}".
+    Create a clear multiple-choice quiz about: "{topic}" at the "{difficulty}" level.
 
     Rules:
     - Set "topic" to "{topic}".
-    - Set "difficulty" to one of: "Beginner", "Intermediate", or "Advanced".
+    - Set "difficulty" to "{difficulty}".
     - Set "estimated_minutes" to a realistic integer (e.g. 5 to 20).
-    - Generate exactly {num_questions} questions, each with 4 options.
+    - Generate exactly {num_questions} questions, each with exactly 4 options.
     - "correct_answer" must match one of the 4 options word-for-word.
     - "explanation" should briefly explain why the correct answer is right.
     """
     return _generate_structured_json(prompt=prompt, schema=Quiz)
 
 
-def generate_course(topic: str, num_modules: int = 4) -> Course:
+def generate_course(
+    topic: str, num_modules: int = 4, difficulty: str = "Beginner"
+) -> Course:
     prompt = f"""
-    Create a well-structured course about: "{topic}".
+    Create a well-structured course about: "{topic}" at the "{difficulty}" level.
 
     Rules:
     - Set "topic" to "{topic}".
-    - Set "difficulty" to one of: "Beginner", "Intermediate", or "Advanced".
+    - Set "difficulty" to "{difficulty}".
     - Set "estimated_minutes" to a realistic integer (e.g. 20 to 60).
     - Write a clear course "title" and a concise 2-sentence "description".
     - Create exactly {num_modules} modules, numbered 1 to {num_modules}.
     - Each module must have 2 to 3 lessons with "title", 1-sentence "summary", and helpful 3-5 sentence "content".
     """
     return _generate_structured_json(prompt=prompt, schema=Course)
+
+
+def generate_quiz_from_course(course: dict, num_questions: int = 5) -> Quiz:
+    lesson_lines = []
+    for mod in course.get("modules", []):
+        lesson_lines.append(f"Module {mod.get('module_number')}: {mod.get('title')}")
+        for lesson in mod.get("lessons", []):
+            lesson_lines.append(
+                f"  - {lesson.get('title')}: {lesson.get('summary', '')}"
+            )
+
+    outline = "\n".join(lesson_lines)
+    topic = course.get("topic", course.get("title", "Course"))
+    difficulty = course.get("difficulty", "Beginner")
+
+    prompt = f"""
+    Create a multiple-choice quiz based specifically on this course:
+    Title: "{course.get('title', topic)}"
+    Difficulty: "{difficulty}"
+    Course Outline:
+    {outline}
+
+    Rules:
+    - Set "topic" to "{topic}".
+    - Set "title" to "{course.get('title', topic)} — Practice Quiz".
+    - Set "difficulty" to "{difficulty}".
+    - Set "estimated_minutes" to a realistic integer (e.g. 5 to 15).
+    - Generate exactly {num_questions} questions covering the lessons above, each with exactly 4 options.
+    - "correct_answer" must match one of the 4 options word-for-word.
+    - "explanation" should briefly explain why the correct answer is right.
+    """
+    return _generate_structured_json(prompt=prompt, schema=Quiz)

@@ -216,12 +216,15 @@ SEED_QUIZZES = [
     },
 ]
 
+_client: MongoClient | None = None
+
 
 class DatabaseError(Exception):
     """Custom error raised when MongoDB config is missing or database operations fail."""
 
 
 def _get_database():
+    global _client
     mongodb_uri = os.getenv("MONGODB_URI")
     if not mongodb_uri:
         raise DatabaseError(
@@ -229,10 +232,13 @@ def _get_database():
         )
 
     try:
-        client = MongoClient(mongodb_uri, serverSelectionTimeoutMS=5000)
-        client.admin.command("ping")
-        return client[DB_NAME]
+        if _client is None:
+            client = MongoClient(mongodb_uri, serverSelectionTimeoutMS=5000)
+            client.admin.command("ping")
+            _client = client
+        return _client[DB_NAME]
     except PyMongoError as exc:
+        _client = None
         raise DatabaseError(f"Failed to connect to MongoDB Atlas: {exc}") from exc
 
 
@@ -314,6 +320,19 @@ def get_all_courses() -> list[dict]:
         return [_format_document(doc) for doc in cursor]
     except PyMongoError as exc:
         raise DatabaseError(f"Failed to fetch courses from MongoDB: {exc}") from exc
+
+
+def get_course_by_id(course_id: str) -> dict | None:
+    db = _get_database()
+    try:
+        obj_id = ObjectId(course_id)
+    except InvalidId:
+        return None
+    try:
+        doc = db["courses"].find_one({"_id": obj_id})
+        return _format_document(doc) if doc else None
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch course from MongoDB: {exc}") from exc
 
 
 def delete_course(course_id: str) -> bool:

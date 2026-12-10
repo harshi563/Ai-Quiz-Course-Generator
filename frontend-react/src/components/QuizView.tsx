@@ -20,6 +20,7 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
 
   const total = quiz.questions.length;
   const answeredCount = Object.keys(answers).length;
+  const allAnswered = total > 0 && answeredCount === total;
   const score = quiz.questions.reduce(
     (acc, q, idx) => acc + (answers[idx] === q.correct_answer ? 1 : 0),
     0
@@ -27,6 +28,7 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
   const percent = total > 0 ? Math.round((score / total) * 100) : 0;
 
   const handleSubmit = () => {
+    if (!allAnswered) return;
     setSubmitted(true);
     onSubmitAttempt(score, total, percent);
   };
@@ -128,8 +130,7 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
                       </>
                     ) : (
                       <>
-                        <XCircle className="h-3.5 w-3.5" />{" "}
-                        {chosen ? "Incorrect" : "Skipped"}
+                        <XCircle className="h-3.5 w-3.5" /> Incorrect
                       </>
                     )}
                   </span>
@@ -196,12 +197,17 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
         {!submitted ? (
           <>
             <p className="text-sm text-slate-500">
-              Your result will be saved automatically to My Progress.
+              {allAnswered
+                ? "All questions answered! Your result will be saved to My Progress."
+                : `Answer all ${total} questions to submit (${
+                    total - answeredCount
+                  } remaining).`}
             </p>
             <button
               type="button"
               onClick={handleSubmit}
-              className="rounded-lg bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              disabled={!allAnswered}
+              className="rounded-lg bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
             >
               Submit Answers
             </button>

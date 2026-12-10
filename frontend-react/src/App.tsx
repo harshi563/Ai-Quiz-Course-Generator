@@ -9,6 +9,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  TrendingUp,
   Trophy,
   UserPlus,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import {
   fetchQuizzes,
   generateCourse,
   generateQuiz,
+  generateQuizFromCourse,
 } from "./api";
 import { AuthModal } from "./components/AuthModal";
 import { CourseView } from "./components/CourseView";
@@ -32,7 +34,13 @@ import {
   recordQuizResult,
   toggleLessonProgress,
 } from "./storage";
-import type { SavedCourse, SavedQuiz, UserProfile, UserProgress } from "./types";
+import type {
+  Difficulty,
+  SavedCourse,
+  SavedQuiz,
+  UserProfile,
+  UserProgress,
+} from "./types";
 
 type PageView =
   | "library"
@@ -41,6 +49,8 @@ type PageView =
   | "progress"
   | "take-quiz"
   | "view-course";
+
+const DIFFICULTIES: Difficulty[] = ["Beginner", "Intermediate", "Advanced"];
 
 export function App() {
   const [view, setView] = useState<PageView>("library");
@@ -60,9 +70,7 @@ export function App() {
   const [typeFilter, setTypeFilter] = useState<"all" | "courses" | "quizzes">(
     "all"
   );
-  const [levelFilter, setLevelFilter] = useState<
-    "All" | "Beginner" | "Intermediate" | "Advanced"
-  >("All");
+  const [levelFilter, setLevelFilter] = useState<"All" | Difficulty>("All");
   const [searchTerm, setSearchTerm] = useState("");
 
   // Active viewers
@@ -72,9 +80,15 @@ export function App() {
   // Studio generation
   const [courseTopic, setCourseTopic] = useState("");
   const [numModules, setNumModules] = useState(3);
+  const [courseDifficulty, setCourseDifficulty] =
+    useState<Difficulty>("Beginner");
   const [quizTopic, setQuizTopic] = useState("");
   const [numQuestions, setNumQuestions] = useState(5);
-  const [generating, setGenerating] = useState<"course" | "quiz" | null>(null);
+  const [quizDifficulty, setQuizDifficulty] =
+    useState<Difficulty>("Beginner");
+  const [generating, setGenerating] = useState<
+    "course" | "quiz" | "course-quiz" | null
+  >(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -117,7 +131,11 @@ export function App() {
     setErrorMsg(null);
     setGenerating("course");
     try {
-      const created = await generateCourse(courseTopic.trim(), numModules);
+      const created = await generateCourse(
+        courseTopic.trim(),
+        numModules,
+        courseDifficulty
+      );
       setCourses((prev) => [created, ...prev]);
       setProgress(markItemGenerated(user, created.id));
       setActiveCourse(created);
@@ -141,7 +159,11 @@ export function App() {
     setErrorMsg(null);
     setGenerating("quiz");
     try {
-      const created = await generateQuiz(quizTopic.trim(), numQuestions);
+      const created = await generateQuiz(
+        quizTopic.trim(),
+        numQuestions,
+        quizDifficulty
+      );
       setQuizzes((prev) => [created, ...prev]);
       setProgress(markItemGenerated(user, created.id));
       setActiveQuiz(created);
@@ -156,7 +178,28 @@ export function App() {
     }
   };
 
-  const handleDeleteCourse = async (courseId: string) => {
+  const handleGenerateCourseQuiz = async (courseId: string) => {
+    setErrorMsg(null);
+    setGenerating("course-quiz");
+    try {
+      const created = await generateQuizFromCourse(courseId, 5);
+      setQuizzes((prev) => [created, ...prev]);
+      setProgress(markItemGenerated(user, created.id));
+      setActiveQuiz(created);
+      setView("take-quiz");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate quiz from course."
+      );
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  const handleDeleteCourse = async (courseId: string, title: string) => {
+    if (!window.confirm(`Are you sure you want to delete "${title}"?`)) return;
     try {
       await deleteCourse(courseId);
       setCourses((prev) => prev.filter((c) => c.id !== courseId));
@@ -165,7 +208,8 @@ export function App() {
     }
   };
 
-  const handleDeleteQuiz = async (quizId: string) => {
+  const handleDeleteQuiz = async (quizId: string, title: string) => {
+    if (!window.confirm(`Are you sure you want to delete "${title}"?`)) return;
     try {
       await deleteQuiz(quizId);
       setQuizzes((prev) => prev.filter((q) => q.id !== quizId));
@@ -203,6 +247,24 @@ export function App() {
         )
       : 0;
 
+  // Chronological chart points (oldest -> newest, up to last 10 attempts)
+  const chartAttempts = [...progress.quizAttempts].slice(0, 10).reverse();
+  const chartPoints = chartAttempts.map((a, idx) => {
+    const x =
+      chartAttempts.length === 1
+        ? 300
+        : 45 + (idx / (chartAttempts.length - 1)) * 510;
+    const y = 140 - (a.percent / 100) * 110;
+    return { x, y, percent: a.percent, label: `#${idx + 1}` };
+  });
+
+  const navItems = [
+    ["library", "Library"],
+    ["course-studio", "Course Studio"],
+    ["quiz-studio", "Quiz Studio"],
+    ["progress", "My Progress"],
+  ] as const;
+
   return (
     <div className="min-h-screen bg-white text-slate-900 flex flex-col">
       {/* Top Navbar */}
@@ -217,14 +279,7 @@ export function App() {
           </button>
 
           <nav className="hidden items-center gap-6 text-sm font-medium md:flex">
-            {(
-              [
-                ["library", "Library"],
-                ["course-studio", "Course Studio"],
-                ["quiz-studio", "Quiz Studio"],
-                ["progress", "My Progress"],
-              ] as const
-            ).map(([key, label]) => {
+            {navItems.map(([key, label]) => {
               const active = view === key;
               return (
                 <button
@@ -279,6 +334,27 @@ export function App() {
             </button>
           </div>
         </div>
+
+        {/* Mobile Navigation */}
+        <nav className="flex items-center gap-2 overflow-x-auto border-t border-slate-100 px-4 py-2 md:hidden">
+          {navItems.map(([key, label]) => {
+            const active = view === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setView(key)}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
@@ -409,89 +485,112 @@ export function App() {
                       </span>
                     </div>
 
-                    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                      {filteredCourses.map((course, idx) => {
-                        const totalLessons = course.modules.reduce(
-                          (sum, m) => sum + m.lessons.length,
-                          0
-                        );
-                        const doneCount = (
-                          progress.completedLessons[course.id] || []
-                        ).length;
-                        const pct =
-                          totalLessons > 0
-                            ? Math.round((doneCount / totalLessons) * 100)
-                            : 0;
-
-                        return (
-                          <div
-                            key={course.id}
-                            className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:shadow-md"
+                    {filteredCourses.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center">
+                        <p className="text-sm font-medium text-slate-600">
+                          No courses match your search or difficulty filter.
+                        </p>
+                        {(searchTerm || levelFilter !== "All") && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchTerm("");
+                              setLevelFilter("All");
+                            }}
+                            className="mt-3 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
                           >
-                            <PastelCover index={idx} />
+                            Reset filters
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                        {filteredCourses.map((course, idx) => {
+                          const totalLessons = course.modules.reduce(
+                            (sum, m) => sum + m.lessons.length,
+                            0
+                          );
+                          const doneCount = (
+                            progress.completedLessons[course.id] || []
+                          ).length;
+                          const pct =
+                            totalLessons > 0
+                              ? Math.round((doneCount / totalLessons) * 100)
+                              : 0;
 
-                            <div className="flex flex-1 flex-col justify-between p-5">
-                              <div>
-                                <p className="text-xs font-medium text-slate-500">
-                                  {course.difficulty} · {course.modules.length}{" "}
-                                  module{course.modules.length > 1 ? "s" : ""} ·{" "}
-                                  {course.estimated_minutes} min
-                                </p>
-                                <h3 className="mt-1.5 text-base font-bold text-slate-900">
-                                  {course.title}
-                                </h3>
-                                <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
-                                  {course.description}
-                                </p>
-                              </div>
+                          return (
+                            <div
+                              key={course.id}
+                              className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:shadow-md"
+                            >
+                              <PastelCover index={idx} />
 
-                              <div className="mt-5 space-y-3">
+                              <div className="flex flex-1 flex-col justify-between p-5">
                                 <div>
-                                  <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
-                                    <span className="inline-flex items-center gap-1">
-                                      <CheckCircle2 className="h-3.5 w-3.5 text-slate-400" />
-                                      {doneCount} / {totalLessons} lessons
-                                    </span>
-                                    <span>{pct}%</span>
-                                  </div>
-                                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                                    <div
-                                      className="h-full rounded-full bg-blue-600 transition-all"
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
+                                  <p className="text-xs font-medium text-slate-500">
+                                    {course.difficulty} · {course.modules.length}{" "}
+                                    module{course.modules.length > 1 ? "s" : ""} ·{" "}
+                                    {course.estimated_minutes} min
+                                  </p>
+                                  <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                                    {course.title}
+                                  </h3>
+                                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                                    {course.description}
+                                  </p>
                                 </div>
 
-                                <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setActiveCourse(course);
-                                      setView("view-course");
-                                    }}
-                                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
-                                  >
-                                    Open Course
-                                    <ArrowRight className="h-3.5 w-3.5" />
-                                  </button>
+                                <div className="mt-5 space-y-3">
+                                  <div>
+                                    <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
+                                      <span className="inline-flex items-center gap-1">
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-slate-400" />
+                                        {doneCount} / {totalLessons} lessons
+                                      </span>
+                                      <span>{pct}%</span>
+                                    </div>
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                      <div
+                                        className="h-full rounded-full bg-blue-600 transition-all"
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                  </div>
 
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleDeleteCourse(course.id)
-                                    }
-                                    title="Delete course"
-                                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </button>
+                                  <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveCourse(course);
+                                        setView("view-course");
+                                      }}
+                                      className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                                    >
+                                      Open Course
+                                      <ArrowRight className="h-3.5 w-3.5" />
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleDeleteCourse(
+                                          course.id,
+                                          course.title
+                                        )
+                                      }
+                                      title="Delete course"
+                                      className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </section>
                 )}
 
@@ -507,64 +606,86 @@ export function App() {
                       </span>
                     </div>
 
-                    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                      {filteredQuizzes.map((quiz) => {
-                        const latestAttempt = progress.quizAttempts.find(
-                          (a) => a.quizId === quiz.id
-                        );
-
-                        return (
-                          <div
-                            key={quiz.id}
-                            className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md"
+                    {filteredQuizzes.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center">
+                        <p className="text-sm font-medium text-slate-600">
+                          No quizzes match your search or difficulty filter.
+                        </p>
+                        {(searchTerm || levelFilter !== "All") && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchTerm("");
+                              setLevelFilter("All");
+                            }}
+                            className="mt-3 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
                           >
-                            <div>
-                              <p className="text-xs font-medium text-slate-500">
-                                {quiz.difficulty} · {quiz.questions.length}{" "}
-                                questions · {quiz.topic}
-                              </p>
-                              <h3 className="mt-1.5 text-base font-bold text-slate-900">
-                                {quiz.title}
-                              </h3>
-                              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                                Evaluate your understanding of {quiz.topic} with
-                                instant answer grading and explanations.
-                              </p>
+                            Reset filters
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                        {filteredQuizzes.map((quiz) => {
+                          const latestAttempt = progress.quizAttempts.find(
+                            (a) => a.quizId === quiz.id
+                          );
 
-                              {latestAttempt && (
-                                <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                  Last score: {latestAttempt.score}/
-                                  {latestAttempt.total} ({latestAttempt.percent}%)
-                                </span>
-                              )}
+                          return (
+                            <div
+                              key={quiz.id}
+                              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:shadow-md"
+                            >
+                              <div>
+                                <p className="text-xs font-medium text-slate-500">
+                                  {quiz.difficulty} · {quiz.questions.length}{" "}
+                                  questions · {quiz.topic}
+                                </p>
+                                <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                                  {quiz.title}
+                                </h3>
+                                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                                  Evaluate your understanding of {quiz.topic} with
+                                  instant answer grading and explanations.
+                                </p>
+
+                                {latestAttempt && (
+                                  <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                    Last score: {latestAttempt.score}/
+                                    {latestAttempt.total} ({latestAttempt.percent}%)
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveQuiz(quiz);
+                                    setView("take-quiz");
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                                >
+                                  <HelpCircle className="h-3.5 w-3.5" />
+                                  Start Quiz
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleDeleteQuiz(quiz.id, quiz.title)
+                                  }
+                                  title="Delete quiz"
+                                  className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
                             </div>
-
-                            <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveQuiz(quiz);
-                                  setView("take-quiz");
-                                }}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
-                              >
-                                <HelpCircle className="h-3.5 w-3.5" />
-                                Start Quiz
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteQuiz(quiz.id)}
-                                title="Delete quiz"
-                                className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </section>
                 )}
               </>
@@ -586,7 +707,10 @@ export function App() {
               and lessons, then saves it to MongoDB Atlas.
             </p>
 
-            <form onSubmit={(e) => void handleGenerateCourse(e)} className="mt-6 space-y-5">
+            <form
+              onSubmit={(e) => void handleGenerateCourse(e)}
+              className="mt-6 space-y-5"
+            >
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Course Topic
@@ -598,6 +722,28 @@ export function App() {
                   placeholder="e.g., Python Decorators, Neural Networks, SQL Indexing"
                   className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Difficulty Level
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {DIFFICULTIES.map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setCourseDifficulty(lvl)}
+                      className={`rounded-xl border py-2.5 text-xs font-semibold transition cursor-pointer ${
+                        courseDifficulty === lvl
+                          ? "border-blue-600 bg-blue-50 text-blue-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div>
@@ -647,7 +793,10 @@ export function App() {
               Atlas.
             </p>
 
-            <form onSubmit={(e) => void handleGenerateQuiz(e)} className="mt-6 space-y-5">
+            <form
+              onSubmit={(e) => void handleGenerateQuiz(e)}
+              className="mt-6 space-y-5"
+            >
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Quiz Topic
@@ -659,6 +808,28 @@ export function App() {
                   placeholder="e.g., Python Lists, REST APIs, Database Normalization"
                   className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Difficulty Level
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {DIFFICULTIES.map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setQuizDifficulty(lvl)}
+                      className={`rounded-xl border py-2.5 text-xs font-semibold transition cursor-pointer ${
+                        quizDifficulty === lvl
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div>
@@ -699,7 +870,9 @@ export function App() {
           <div className="space-y-8">
             <div>
               <h1 className="text-2xl font-bold text-slate-900">
-                {user ? `${user.name}'s Learning Progress` : "My Progress & Results"}
+                {user
+                  ? `${user.name}'s Learning Progress`
+                  : "My Progress & Results"}
               </h1>
               <p className="mt-1 text-sm text-slate-600">
                 Track every course you study, AI items you generated, and all
@@ -742,6 +915,91 @@ export function App() {
               </div>
             </div>
 
+            {/* Quiz Score Trend Chart */}
+            {chartPoints.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+                <div className="mb-4 flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                    <TrendingUp className="h-5 w-5 text-blue-600" />
+                    Quiz Scores Over Time
+                  </h2>
+                  <span className="text-xs text-slate-500">
+                    Last {chartPoints.length} attempt
+                    {chartPoints.length > 1 ? "s" : ""}
+                  </span>
+                </div>
+
+                <svg viewBox="0 0 600 170" className="w-full max-h-52">
+                  {[0, 50, 100].map((pct) => {
+                    const y = 140 - (pct / 100) * 110;
+                    return (
+                      <g key={pct}>
+                        <line
+                          x1="40"
+                          y1={y}
+                          x2="570"
+                          y2={y}
+                          stroke="#e2e8f0"
+                          strokeDasharray="4 4"
+                        />
+                        <text
+                          x="8"
+                          y={y + 4}
+                          fontSize="11"
+                          fill="#64748b"
+                        >
+                          {pct}%
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {chartPoints.length > 1 && (
+                    <polyline
+                      fill="none"
+                      stroke="#2563eb"
+                      strokeWidth="2.5"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      points={chartPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+                    />
+                  )}
+
+                  {chartPoints.map((p, i) => (
+                    <g key={i}>
+                      <circle
+                        cx={p.x}
+                        cy={p.y}
+                        r="5"
+                        fill="#ffffff"
+                        stroke="#2563eb"
+                        strokeWidth="2.5"
+                      />
+                      <text
+                        x={p.x}
+                        y={p.y - 10}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="600"
+                        fill="#0f172a"
+                      >
+                        {p.percent}%
+                      </text>
+                      <text
+                        x={p.x}
+                        y="162"
+                        textAnchor="middle"
+                        fontSize="10"
+                        fill="#64748b"
+                      >
+                        {p.label}
+                      </text>
+                    </g>
+                  ))}
+                </svg>
+              </div>
+            )}
+
             {/* Quiz Attempts History */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
               <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
@@ -764,8 +1022,7 @@ export function App() {
                           {a.quizTitle}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {a.topic} ·{" "}
-                          {new Date(a.takenAt).toLocaleString()}
+                          {a.topic} · {new Date(a.takenAt).toLocaleString()}
                         </p>
                       </div>
                       <span
@@ -794,6 +1051,8 @@ export function App() {
             onToggleLesson={(lessonKey) =>
               setProgress(toggleLessonProgress(user, activeCourse.id, lessonKey))
             }
+            onGenerateQuiz={() => void handleGenerateCourseQuiz(activeCourse.id)}
+            generatingQuiz={generating === "course-quiz"}
             onBack={() => setView("library")}
           />
         )}

@@ -1,3 +1,5 @@
+export type Difficulty = "Beginner" | "Intermediate" | "Advanced";
+
 export interface QuizQuestion {
   question: string;
   options: string[];
