@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
+  Brain,
   CheckCircle2,
   FileText,
   HelpCircle,
@@ -9,6 +11,7 @@ import {
   LogOut,
   Search,
   Sparkles,
+  Target,
   Trash2,
   TrendingUp,
   Trophy,
@@ -19,14 +22,17 @@ import {
   deleteCourse,
   deleteDocument,
   deleteQuiz,
+  fetchBanditRecommendation,
   fetchCourses,
   fetchDocuments,
+  fetchProgressSummary,
   fetchQuizzes,
   generateCourse,
   generateCourseFromDocument,
   generateQuiz,
   generateQuizFromCourse,
   generateQuizFromDocument,
+  recordAttemptBackend,
   uploadDocument,
 } from "./api";
 import { AuthModal } from "./components/AuthModal";
@@ -42,7 +48,10 @@ import {
   toggleLessonProgress,
 } from "./storage";
 import type {
+  BanditRecommendation,
   Difficulty,
+  ProgressSummary,
+  QuizDifficultyInput,
   SavedCourse,
   SavedDocument,
   SavedQuiz,
@@ -59,6 +68,17 @@ type PageView =
   | "view-course";
 
 const DIFFICULTIES: Difficulty[] = ["Beginner", "Intermediate", "Advanced"];
+const QUIZ_DIFFICULTIES: QuizDifficultyInput[] = [
+  "Beginner",
+  "Intermediate",
+  "Advanced",
+  "Adaptive",
+];
+
+function normalizeDifficulty(value: string): Difficulty {
+  if (value === "Intermediate" || value === "Advanced") return value;
+  return "Beginner";
+}
 
 export function App() {
   const [view, setView] = useState<PageView>("library");
@@ -67,6 +87,14 @@ export function App() {
   const [progress, setProgress] = useState<UserProgress>(() =>
     loadProgress(getCurrentUser())
   );
+  const [progressSummary, setProgressSummary] =
+    useState<ProgressSummary | null>(null);
+  const [banditPreview, setBanditPreview] =
+    useState<BanditRecommendation | null>(null);
+  const [lastBanditFeedback, setLastBanditFeedback] = useState<{
+    reward: number;
+    contextUsed: string;
+  } | null>(null);
 
   // Data
   const [courses, setCourses] = useState<SavedCourse[]>([]);
@@ -102,27 +130,37 @@ export function App() {
   const [quizFocusTopic, setQuizFocusTopic] = useState("");
   const [numQuestions, setNumQuestions] = useState(5);
   const [quizDifficulty, setQuizDifficulty] =
-    useState<Difficulty>("Beginner");
+    useState<QuizDifficultyInput>("Beginner");
 
   const [generating, setGenerating] = useState<
     "course" | "quiz" | "course-quiz" | null
   >(null);
 
+  const learnerId = user ? user.email : "guest";
+
+  const refreshBackendProgress = async (targetLearnerId: string) => {
+    try {
+      const summary = await fetchProgressSummary(targetLearnerId);
+      setProgressSummary(summary);
+    } catch {
+      // Keep local progress if backend summary fails
+    }
+  };
+
   const loadData = async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [cList, qList, dList] = await Promise.all([
-        fetchCourses(),
-        fetchQuizzes(),
-        fetchDocuments(),
-      ]);
+      const [cList, qList] = await Promise.all([fetchCourses(), fetchQuizzes()]);
       setCourses(cList);
       setQuizzes(qList);
+
+      const dList = await fetchDocuments().catch(() => [] as SavedDocument[]);
       setDocuments(dList);
       if (dList.length > 0) {
         setSelectedDocId((prev) => prev || dList[0].id);
       }
+      await refreshBackendProgress(learnerId);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Could not load library from backend."
@@ -136,6 +174,10 @@ export function App() {
     void loadData();
   }, []);
 
+  useEffect(() => {
+    void refreshBackendProgress(learnerId);
+  }, [learnerId]);
+
   const handleAuthSuccess = (loggedInUser: UserProfile) => {
     setUser(loggedInUser);
     setProgress(loadProgress(loggedInUser));
@@ -146,6 +188,42 @@ export function App() {
     logoutUser();
     setUser(null);
     setProgress(loadProgress(null));
+  };
+
+  const handleSampleBandit = async (topicOverride?: string) => {
+    const targetTopic =
+      topicOverride !== undefined
+        ? topicOverride
+        : quizMode === "topic"
+        ? quizTopic.trim()
+        : quizFocusTopic.trim();
+    try {
+      const rec = await fetchBanditRecommendation(learnerId, targetTopic);
+      setBanditPreview(rec);
+    } catch {
+      // Ignore preview failure silently
+    }
+  };
+
+  const handlePracticeWeakTopic = async (weakTopic: string) => {
+    setErrorMsg(null);
+    setGenerating("quiz");
+    setLastBanditFeedback(null);
+    try {
+      const created = await generateQuiz(weakTopic, 5, "Adaptive", learnerId);
+      setQuizzes((prev) => [created, ...prev]);
+      setProgress(markItemGenerated(user, created.id));
+      setActiveQuiz(created);
+      setView("take-quiz");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate adaptive practice quiz."
+      );
+    } finally {
+      setGenerating(null);
+    }
   };
 
   const handleUploadPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -244,6 +322,7 @@ export function App() {
   const handleGenerateQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setLastBanditFeedback(null);
 
     if (quizMode === "topic") {
       if (!quizTopic.trim()) {
@@ -255,7 +334,8 @@ export function App() {
         const created = await generateQuiz(
           quizTopic.trim(),
           numQuestions,
-          quizDifficulty
+          quizDifficulty,
+          learnerId
         );
         setQuizzes((prev) => [created, ...prev]);
         setProgress(markItemGenerated(user, created.id));
@@ -280,7 +360,8 @@ export function App() {
           selectedDocId,
           quizFocusTopic.trim(),
           numQuestions,
-          quizDifficulty
+          quizDifficulty,
+          learnerId
         );
         setQuizzes((prev) => [created, ...prev]);
         setProgress(markItemGenerated(user, created.id));
@@ -301,6 +382,7 @@ export function App() {
 
   const handleGenerateCourseQuiz = async (courseId: string) => {
     setErrorMsg(null);
+    setLastBanditFeedback(null);
     setGenerating("course-quiz");
     try {
       const created = await generateQuizFromCourse(courseId, 5);
@@ -355,20 +437,46 @@ export function App() {
     return matchesLevel && matchesSearch;
   });
 
-  // Progress Stats
+  // Progress Stats (prefer MongoDB summary when available, fallback to localStorage)
   const totalLessonsCompleted = Object.values(progress.completedLessons).reduce(
     (sum, list) => sum + list.length,
     0
   );
+  const attemptsForDisplay =
+    progressSummary && progressSummary.recent_attempts.length > 0
+      ? progressSummary.recent_attempts.map((a) => ({
+          quizId: a.quiz_id,
+          quizTitle: a.quiz_title,
+          topic: a.topic,
+          score: a.score,
+          total: a.total,
+          percent: a.percent,
+          takenAt: a.taken_at,
+          difficulty: a.difficulty,
+          reward: a.reward,
+        }))
+      : progress.quizAttempts.map((a) => ({
+          ...a,
+          difficulty: undefined as string | undefined,
+          reward: undefined as number | undefined,
+        }));
+
+  const quizzesTakenCount =
+    progressSummary && progressSummary.total_attempts > 0
+      ? progressSummary.total_attempts
+      : progress.quizAttempts.length;
+
   const avgQuizScore =
-    progress.quizAttempts.length > 0
+    progressSummary && progressSummary.total_attempts > 0
+      ? Math.round(progressSummary.avg_percent)
+      : progress.quizAttempts.length > 0
       ? Math.round(
           progress.quizAttempts.reduce((s, a) => s + a.percent, 0) /
             progress.quizAttempts.length
         )
       : 0;
 
-  const chartAttempts = [...progress.quizAttempts].slice(0, 10).reverse();
+  const chartAttempts = [...attemptsForDisplay].slice(0, 10).reverse();
   const chartPoints = chartAttempts.map((a, idx) => {
     const x =
       chartAttempts.length === 1
@@ -582,7 +690,6 @@ export function App() {
         {/* VIEW 1: LIBRARY */}
         {view === "library" && (
           <div className="space-y-8">
-            {/* Hero */}
             <div className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-8 md:flex-row md:items-end">
               <div>
                 <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
@@ -590,8 +697,8 @@ export function App() {
                 </h1>
                 <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
                   Study structured multi-module courses, upload PDFs for Hybrid
-                  RAG study guides with page citations, and take quizzes powered
-                  by Google Gemini and MongoDB Atlas.
+                  RAG study guides with page citations, and take adaptive
+                  agent-verified quizzes powered by Google Gemini & MongoDB Atlas.
                 </p>
               </div>
 
@@ -838,7 +945,7 @@ export function App() {
                     ) : (
                       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                         {filteredQuizzes.map((quiz) => {
-                          const latestAttempt = progress.quizAttempts.find(
+                          const latestAttempt = attemptsForDisplay.find(
                             (a) => a.quizId === quiz.id
                           );
 
@@ -855,12 +962,20 @@ export function App() {
                                 <h3 className="mt-1.5 text-base font-bold text-slate-900">
                                   {quiz.title}
                                 </h3>
-                                {quiz.source_doc_title && (
-                                  <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                                    <FileText className="h-3 w-3" />
-                                    PDF RAG · Citations
-                                  </span>
-                                )}
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {quiz.source_doc_title && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                      <FileText className="h-3 w-3" />
+                                      PDF RAG
+                                    </span>
+                                  )}
+                                  {quiz.bandit_decision && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                                      <Brain className="h-3 w-3" />
+                                      Adaptive Bandit
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                                   Evaluate your understanding of {quiz.topic} with
                                   instant answer grading and explanations.
@@ -878,6 +993,7 @@ export function App() {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    setLastBanditFeedback(null);
                                     setActiveQuiz(quiz);
                                     setView("take-quiz");
                                   }}
@@ -924,7 +1040,6 @@ export function App() {
               course grounded in your own notes via Hybrid RAG.
             </p>
 
-            {/* Mode Switcher */}
             <div className="mt-5 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
               <button
                 type="button"
@@ -1054,11 +1169,10 @@ export function App() {
               Generate a New Assessment Quiz
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Create a topic quiz or upload a PDF to generate questions with
-              exact page citations and source quotes.
+              Create an agent-verified quiz from a topic or PDF—or let the
+              Contextual Thompson Sampling Bandit pick the optimal difficulty.
             </p>
 
-            {/* Mode Switcher */}
             <div className="mt-5 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
               <button
                 type="button"
@@ -1123,22 +1237,67 @@ export function App() {
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Difficulty Level
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {DIFFICULTIES.map((lvl) => (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {QUIZ_DIFFICULTIES.map((lvl) => (
                     <button
                       key={lvl}
                       type="button"
-                      onClick={() => setQuizDifficulty(lvl)}
-                      className={`rounded-xl border py-2.5 text-xs font-semibold transition cursor-pointer ${
+                      onClick={() => {
+                        setQuizDifficulty(lvl);
+                        if (lvl === "Adaptive") {
+                          void handleSampleBandit();
+                        }
+                      }}
+                      className={`inline-flex items-center justify-center gap-1 rounded-xl border py-2.5 text-xs font-semibold transition cursor-pointer ${
                         quizDifficulty === lvl
-                          ? "border-slate-900 bg-slate-900 text-white"
+                          ? lvl === "Adaptive"
+                            ? "border-violet-600 bg-violet-600 text-white"
+                            : "border-slate-900 bg-slate-900 text-white"
                           : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                       }`}
                     >
-                      {lvl}
+                      {lvl === "Adaptive" && <Brain className="h-3.5 w-3.5" />}
+                      {lvl === "Adaptive" ? "Adaptive" : lvl}
                     </button>
                   ))}
                 </div>
+
+                {quizDifficulty === "Adaptive" && (
+                  <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/60 p-3.5 text-xs text-violet-950">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-violet-800">
+                        <Brain className="h-4 w-4" />
+                        Contextual Thompson Sampling Bandit
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleSampleBandit()}
+                        className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-50 cursor-pointer"
+                      >
+                        Re-sample θ
+                      </button>
+                    </div>
+                    {banditPreview ? (
+                      <div className="mt-2 space-y-1">
+                        <p>{banditPreview.reason}</p>
+                        <p className="text-[11px] text-violet-700">
+                          Arm Posteriors ({banditPreview.context}):{" "}
+                          {banditPreview.posteriors
+                            .map(
+                              (p) =>
+                                `${p.arm} Beta(${p.alpha}, ${p.beta}) [E=${p.expected_reward}]`
+                            )
+                            .join(" · ")}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="mt-1.5 text-violet-700">
+                        Difficulty will be sampled dynamically from your Beta
+                        posteriors when generating.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1165,8 +1324,8 @@ export function App() {
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     {quizMode === "pdf"
-                      ? "Running Hybrid RAG & Citing Passages..."
-                      : "Generating Quiz with Gemini..."}
+                      ? "Running Hybrid RAG + Verifier Agent..."
+                      : "Running Generate → Verify Agent..."}
                   </>
                 ) : quizMode === "pdf" ? (
                   "Generate & Start Cited PDF Quiz"
@@ -1178,18 +1337,18 @@ export function App() {
           </div>
         )}
 
-        {/* VIEW 4: MY PROGRESS & RESULTS */}
+        {/* VIEW 4: MY PROGRESS & ADAPTIVE BANDIT DASHBOARD */}
         {view === "progress" && (
           <div className="space-y-8">
             <div>
               <h1 className="text-2xl font-bold text-slate-900">
                 {user
-                  ? `${user.name}'s Learning Progress`
-                  : "My Progress & Results"}
+                  ? `${user.name}'s Learning Progress & Adaptive Bandit`
+                  : "My Progress & Adaptive Bandit"}
               </h1>
               <p className="mt-1 text-sm text-slate-600">
-                Track every course you study, AI items you generated, and all
-                quiz results.
+                Persisted in MongoDB Atlas—tracks weak topics, quiz scores,
+                and your Contextual Thompson Sampling difficulty policy.
               </p>
             </div>
 
@@ -1207,7 +1366,7 @@ export function App() {
                   Quizzes Taken
                 </p>
                 <p className="mt-1 text-2xl font-bold text-slate-900">
-                  {progress.quizAttempts.length}
+                  {quizzesTakenCount}
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-200 bg-emerald-50/60 p-5">
@@ -1220,13 +1379,132 @@ export function App() {
               </div>
               <div className="rounded-2xl border border-slate-200 bg-violet-50/60 p-5">
                 <p className="text-xs font-medium text-violet-700">
-                  Generated by You
+                  Weak Topics Flagged
                 </p>
                 <p className="mt-1 text-2xl font-bold text-slate-900">
-                  {progress.generatedIds.length}
+                  {progressSummary ? progressSummary.weak_topics.length : 0}
                 </p>
               </div>
             </div>
+
+            {/* Weak Topics & Topic Mastery + Contextual Bandit State */}
+            {progressSummary && (
+              <div className="grid gap-6 lg:grid-cols-2">
+                {/* Topic Mastery & Weak Topics */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                      <AlertTriangle className="h-5 w-5 text-amber-500" />
+                      Topic Mastery & Weak Topics
+                    </h2>
+                    <span className="text-xs text-slate-500">
+                      {progressSummary.topic_mastery.length} topic(s)
+                    </span>
+                  </div>
+
+                  {progressSummary.topic_mastery.length === 0 ? (
+                    <p className="mt-3 text-sm text-slate-500">
+                      Complete a quiz to unlock automatic weak-topic detection.
+                    </p>
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      {progressSummary.topic_mastery.map((tm) => (
+                        <div
+                          key={tm.topic}
+                          className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-slate-900">
+                                {tm.topic}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {tm.attempts_count} attempt(s) · Avg{" "}
+                                {tm.avg_percent}% · Latest {tm.latest_percent}%
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                  tm.status === "Weak"
+                                    ? "bg-rose-50 text-rose-700"
+                                    : tm.status === "Developing"
+                                    ? "bg-amber-50 text-amber-700"
+                                    : "bg-emerald-50 text-emerald-700"
+                                }`}
+                              >
+                                {tm.status}
+                              </span>
+
+                              {tm.status === "Weak" && (
+                                <button
+                                  type="button"
+                                  disabled={generating !== null}
+                                  onClick={() =>
+                                    void handlePracticeWeakTopic(tm.topic)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-700 disabled:opacity-50 cursor-pointer"
+                                >
+                                  {generating === "quiz" ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Target className="h-3 w-3" />
+                                  )}
+                                  Practice Adaptive
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Contextual Bandit Beta Posteriors */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                      <Brain className="h-5 w-5 text-violet-600" />
+                      Contextual Bandit Policy
+                    </h2>
+                    <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-700">
+                      context: {progressSummary.bandit_context}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Thompson Sampling maintains Beta(α, β) posteriors over ZPD
+                    learning reward for each difficulty arm.
+                  </p>
+
+                  <div className="mt-4 space-y-3.5">
+                    {progressSummary.bandit_posteriors.map((arm) => {
+                      const pct = Math.round(arm.expected_reward * 100);
+                      return (
+                        <div key={arm.arm} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-800">
+                              {arm.arm}
+                            </span>
+                            <span className="text-slate-600">
+                              Beta(α={arm.alpha}, β={arm.beta}) · E[r]=
+                              {arm.expected_reward.toFixed(3)}
+                            </span>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className="h-full rounded-full bg-violet-600 transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {chartPoints.length > 0 && (
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
@@ -1312,13 +1590,13 @@ export function App() {
                 <Trophy className="h-5 w-5 text-amber-500" />
                 Quiz Results History
               </h2>
-              {progress.quizAttempts.length === 0 ? (
+              {attemptsForDisplay.length === 0 ? (
                 <p className="mt-3 text-sm text-slate-500">
                   No quizzes taken yet. Start any quiz from the Library!
                 </p>
               ) : (
                 <div className="mt-4 divide-y divide-slate-100">
-                  {progress.quizAttempts.map((a, idx) => (
+                  {attemptsForDisplay.map((a, idx) => (
                     <div
                       key={idx}
                       className="flex flex-wrap items-center justify-between gap-3 py-3"
@@ -1328,7 +1606,12 @@ export function App() {
                           {a.quizTitle}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {a.topic} · {new Date(a.takenAt).toLocaleString()}
+                          {a.topic}
+                          {a.difficulty ? ` · ${a.difficulty}` : ""}
+                          {a.reward !== undefined
+                            ? ` · ZPD reward=${a.reward.toFixed(2)}`
+                            : ""}{" "}
+                          · {new Date(a.takenAt).toLocaleString()}
                         </p>
                       </div>
                       <span
@@ -1368,8 +1651,9 @@ export function App() {
           <QuizView
             key={activeQuiz.id}
             quiz={activeQuiz}
+            lastBanditFeedback={lastBanditFeedback}
             onBack={() => setView("library")}
-            onSubmitAttempt={(score, total, percent) =>
+            onSubmitAttempt={(score, total, percent) => {
               setProgress(
                 recordQuizResult(user, {
                   quizId: activeQuiz.id,
@@ -1380,8 +1664,30 @@ export function App() {
                   percent,
                   takenAt: new Date().toISOString(),
                 })
-              )
-            }
+              );
+
+              void recordAttemptBackend({
+                learner_id: learnerId,
+                quiz_id: activeQuiz.id,
+                quiz_title: activeQuiz.title,
+                topic: activeQuiz.topic,
+                difficulty: normalizeDifficulty(activeQuiz.difficulty),
+                score,
+                total,
+                percent,
+                context_used: activeQuiz.bandit_decision?.context,
+              })
+                .then((saved) => {
+                  setLastBanditFeedback({
+                    reward: saved.reward,
+                    contextUsed: saved.context_used,
+                  });
+                  return refreshBackendProgress(learnerId);
+                })
+                .catch(() => {
+                  // Local progress is already recorded
+                });
+            }}
           />
         )}
       </main>

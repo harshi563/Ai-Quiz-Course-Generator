@@ -1,5 +1,9 @@
 import type {
+  AttemptResponse,
+  BanditRecommendation,
   Difficulty,
+  ProgressSummary,
+  QuizDifficultyInput,
   SavedCourse,
   SavedDocument,
   SavedQuiz,
@@ -28,7 +32,8 @@ async function handleResponse<T>(res: Response): Promise<T> {
 export async function generateQuiz(
   topic: string,
   numQuestions: number,
-  difficulty: Difficulty
+  difficulty: QuizDifficultyInput,
+  learnerId = "guest"
 ): Promise<SavedQuiz> {
   const res = await fetch(`${API_BASE}/generate-quiz`, {
     method: "POST",
@@ -37,6 +42,7 @@ export async function generateQuiz(
       topic,
       num_questions: numQuestions,
       difficulty,
+      learner_id: learnerId,
     }),
   });
   return handleResponse<SavedQuiz>(res);
@@ -119,7 +125,8 @@ export async function generateQuizFromDocument(
   docId: string,
   focusTopic: string,
   numQuestions: number,
-  difficulty: Difficulty
+  difficulty: QuizDifficultyInput,
+  learnerId = "guest"
 ): Promise<SavedQuiz> {
   const res = await fetch(`${API_BASE}/documents/${docId}/generate-quiz`, {
     method: "POST",
@@ -128,6 +135,7 @@ export async function generateQuizFromDocument(
       focus_topic: focusTopic,
       num_questions: numQuestions,
       difficulty,
+      learner_id: learnerId,
     }),
   });
   return handleResponse<SavedQuiz>(res);
@@ -149,4 +157,42 @@ export async function generateCourseFromDocument(
     }),
   });
   return handleResponse<SavedCourse>(res);
+}
+
+// --- Adaptive Learning & Contextual Bandit APIs ---
+export async function fetchBanditRecommendation(
+  learnerId: string,
+  topic: string
+): Promise<BanditRecommendation> {
+  const params = new URLSearchParams({ learner_id: learnerId, topic });
+  const res = await fetch(`${API_BASE}/bandit/recommend?${params.toString()}`);
+  return handleResponse<BanditRecommendation>(res);
+}
+
+export async function recordAttemptBackend(payload: {
+  learner_id: string;
+  quiz_id: string;
+  quiz_title: string;
+  topic: string;
+  difficulty: Difficulty;
+  score: number;
+  total: number;
+  percent: number;
+  context_used?: string;
+}): Promise<AttemptResponse> {
+  const res = await fetch(`${API_BASE}/progress/attempts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<AttemptResponse>(res);
+}
+
+export async function fetchProgressSummary(
+  learnerId: string
+): Promise<ProgressSummary> {
+  const res = await fetch(
+    `${API_BASE}/progress/${encodeURIComponent(learnerId)}`
+  );
+  return handleResponse<ProgressSummary>(res);
 }

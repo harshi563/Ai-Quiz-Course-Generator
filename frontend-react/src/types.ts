@@ -1,4 +1,66 @@
 export type Difficulty = "Beginner" | "Intermediate" | "Advanced";
+export type QuizDifficultyInput = Difficulty | "Adaptive";
+
+export interface BanditDecision {
+  context: string;
+  chosen_difficulty: Difficulty;
+  sampled_scores: Record<string, number>;
+  reason: string;
+}
+
+export interface BanditArmStats {
+  arm: Difficulty;
+  alpha: number;
+  beta: number;
+  expected_reward: number;
+}
+
+export interface BanditRecommendation {
+  learner_id: string;
+  topic: string;
+  context: string;
+  topic_avg_percent?: number | null;
+  topic_attempts: number;
+  recommended_difficulty: Difficulty;
+  sampled_scores: Record<string, number>;
+  posteriors: BanditArmStats[];
+  reason: string;
+}
+
+export interface AttemptResponse {
+  id: string;
+  learner_id: string;
+  quiz_id: string;
+  quiz_title: string;
+  topic: string;
+  difficulty: string;
+  score: number;
+  total: number;
+  percent: number;
+  reward: number;
+  context_used: string;
+  taken_at: string;
+}
+
+export interface TopicMastery {
+  topic: string;
+  attempts_count: number;
+  avg_percent: number;
+  latest_percent: number;
+  last_difficulty: string;
+  status: "Weak" | "Developing" | "Mastered";
+}
+
+export interface ProgressSummary {
+  learner_id: string;
+  total_attempts: number;
+  avg_percent: number;
+  weak_topics: string[];
+  topic_mastery: TopicMastery[];
+  recent_attempts: AttemptResponse[];
+  bandit_context: string;
+  bandit_posteriors: BanditArmStats[];
+}
 
 export interface AgentStepLog {
   step: string;
@@ -44,6 +106,7 @@ export interface SavedQuiz {
   source_doc_id?: string | null;
   source_doc_title?: string | null;
   agent_trace?: AgentTrace | null;
+  bandit_decision?: BanditDecision | null;
   questions: QuizQuestion[];
 }
 

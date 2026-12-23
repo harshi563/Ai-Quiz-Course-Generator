@@ -4,6 +4,14 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.agent import run_quiz_agent
+from backend.bandit import (
+    analyze_topic_mastery,
+    compute_zpd_reward,
+    determine_context,
+    get_context_posteriors,
+    thompson_select_difficulty,
+    update_bandit_contexts,
+)
 from backend.db import (
     DatabaseError,
     delete_course,
@@ -12,9 +20,13 @@ from backend.db import (
     get_all_courses,
     get_all_documents,
     get_all_quizzes,
+    get_attempts_by_learner,
+    get_bandit_state,
     get_chunks_by_doc_id,
     get_course_by_id,
     get_document_by_id,
+    save_attempt,
+    save_bandit_state,
     save_course,
     save_document_with_chunks,
     save_quiz,
@@ -25,10 +37,14 @@ from backend.llm import (
     generate_course_from_rag,
 )
 from backend.models import (
+    AttemptCreate,
+    AttemptResponse,
+    BanditRecommendation,
     CourseQuizRequest,
     CourseRequest,
     DocumentCourseRequest,
     DocumentQuizRequest,
+    ProgressSummary,
     QuizRequest,
     SavedCourse,
     SavedDocument,
@@ -72,12 +88,26 @@ def read_root():
 @app.post("/generate-quiz", response_model=SavedQuiz)
 def create_quiz(request: QuizRequest):
     try:
+        bandit_decision = None
+        chosen_difficulty = request.difficulty
+        if request.difficulty == "Adaptive":
+            attempts = get_attempts_by_learner(request.learner_id)
+            bandit_state = get_bandit_state(request.learner_id)
+            decision, _, _, _ = thompson_select_difficulty(
+                bandit_state=bandit_state,
+                attempts=attempts,
+                topic=request.topic,
+            )
+            chosen_difficulty = decision.chosen_difficulty
+            bandit_decision = decision
+
         quiz = run_quiz_agent(
             mode="topic",
             topic=request.topic,
             num_questions=request.num_questions,
-            difficulty=request.difficulty,
+            difficulty=chosen_difficulty,
         )
+        quiz.bandit_decision = bandit_decision
         return save_quiz(quiz.model_dump())
     except AIServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -208,6 +238,20 @@ def create_quiz_from_document(doc_id: str, request: DocumentQuizRequest):
                 status_code=404, detail="No indexed passages found for this document."
             )
 
+        bandit_decision = None
+        chosen_difficulty = request.difficulty
+        topic_for_bandit = request.focus_topic.strip() or doc["title"]
+        if request.difficulty == "Adaptive":
+            attempts = get_attempts_by_learner(request.learner_id)
+            bandit_state = get_bandit_state(request.learner_id)
+            decision, _, _, _ = thompson_select_difficulty(
+                bandit_state=bandit_state,
+                attempts=attempts,
+                topic=topic_for_bandit,
+            )
+            chosen_difficulty = decision.chosen_difficulty
+            bandit_decision = decision
+
         relevant_chunks = retrieve_relevant_chunks(
             chunks=chunks,
             query=request.focus_topic,
@@ -219,9 +263,10 @@ def create_quiz_from_document(doc_id: str, request: DocumentQuizRequest):
             doc_title=doc["title"],
             chunks=relevant_chunks,
             num_questions=request.num_questions,
-            difficulty=request.difficulty,
+            difficulty=chosen_difficulty,
             focus_topic=request.focus_topic,
         )
+        quiz.bandit_decision = bandit_decision
         return save_quiz(quiz.model_dump())
     except RAGError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -261,5 +306,99 @@ def create_course_from_document(doc_id: str, request: DocumentCourseRequest):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except AIServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+# --- Adaptive Learning & Contextual Bandit Routes ---
+@app.get("/bandit/recommend", response_model=BanditRecommendation)
+def recommend_difficulty(learner_id: str = "guest", topic: str = ""):
+    try:
+        attempts = get_attempts_by_learner(learner_id)
+        bandit_state = get_bandit_state(learner_id)
+        decision, topic_avg, count, posteriors = thompson_select_difficulty(
+            bandit_state=bandit_state,
+            attempts=attempts,
+            topic=topic,
+        )
+        return BanditRecommendation(
+            learner_id=learner_id,
+            topic=topic,
+            context=decision.context,
+            topic_avg_percent=topic_avg,
+            topic_attempts=count,
+            recommended_difficulty=decision.chosen_difficulty,
+            sampled_scores=decision.sampled_scores,
+            posteriors=posteriors,
+            reason=decision.reason,
+        )
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/progress/attempts", response_model=AttemptResponse)
+def log_quiz_attempt(request: AttemptCreate):
+    try:
+        prev_attempts = get_attempts_by_learner(request.learner_id)
+        context_used = request.context_used or determine_context(
+            prev_attempts, topic=request.topic
+        )[0]
+        reward = compute_zpd_reward(request.difficulty, request.percent)
+
+        saved = save_attempt(
+            {
+                "learner_id": request.learner_id,
+                "quiz_id": request.quiz_id,
+                "quiz_title": request.quiz_title,
+                "topic": request.topic,
+                "difficulty": request.difficulty,
+                "score": request.score,
+                "total": request.total,
+                "percent": request.percent,
+                "reward": reward,
+                "context_used": context_used,
+            }
+        )
+
+        bandit_state = get_bandit_state(request.learner_id)
+        updated_contexts = update_bandit_contexts(
+            bandit_state=bandit_state,
+            context=context_used,
+            difficulty=request.difficulty,
+            reward=reward,
+        )
+        save_bandit_state(request.learner_id, updated_contexts)
+        return saved
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/progress/{learner_id}", response_model=ProgressSummary)
+def get_learner_progress(learner_id: str):
+    try:
+        attempts = get_attempts_by_learner(learner_id)
+        bandit_state = get_bandit_state(learner_id)
+        topic_mastery, weak_topics = analyze_topic_mastery(attempts)
+        bandit_context, _, _ = determine_context(attempts, topic="")
+        posteriors = get_context_posteriors(bandit_state, bandit_context)
+
+        avg_pct = (
+            round(
+                sum(a.get("percent", 0) for a in attempts) / len(attempts), 1
+            )
+            if attempts
+            else 0.0
+        )
+
+        return ProgressSummary(
+            learner_id=learner_id,
+            total_attempts=len(attempts),
+            avg_percent=avg_pct,
+            weak_topics=weak_topics,
+            topic_mastery=topic_mastery,
+            recent_attempts=[AttemptResponse(**a) for a in attempts[:20]],
+            bandit_context=bandit_context,
+            bandit_posteriors=posteriors,
+        )
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

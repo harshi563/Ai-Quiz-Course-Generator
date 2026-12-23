@@ -421,3 +421,52 @@ def delete_document(doc_id: str) -> bool:
         return False
     except PyMongoError as exc:
         raise DatabaseError(f"Failed to delete document: {exc}") from exc
+
+
+# --- Learner Attempts & Contextual Bandit Persistence ---
+def save_attempt(attempt_data: dict) -> dict:
+    db = _get_database()
+    document = dict(attempt_data)
+    document["taken_at"] = datetime.now(timezone.utc).isoformat()
+    try:
+        db["learner_attempts"].create_index("learner_id")
+        result = db["learner_attempts"].insert_one(document)
+        document["_id"] = result.inserted_id
+        return _format_document(document)
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to save quiz attempt: {exc}") from exc
+
+
+def get_attempts_by_learner(learner_id: str, limit: int = 100) -> list[dict]:
+    db = _get_database()
+    try:
+        cursor = (
+            db["learner_attempts"]
+            .find({"learner_id": learner_id})
+            .sort("taken_at", DESCENDING)
+            .limit(limit)
+        )
+        return [_format_document(doc) for doc in cursor]
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch learner attempts: {exc}") from exc
+
+
+def get_bandit_state(learner_id: str) -> dict | None:
+    db = _get_database()
+    try:
+        return db["bandit_states"].find_one({"_id": learner_id})
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch bandit state: {exc}") from exc
+
+
+def save_bandit_state(learner_id: str, contexts: dict) -> None:
+    db = _get_database()
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        db["bandit_states"].update_one(
+            {"_id": learner_id},
+            {"$set": {"contexts": contexts, "updated_at": now}},
+            upsert=True,
+        )
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to save bandit state: {exc}") from exc

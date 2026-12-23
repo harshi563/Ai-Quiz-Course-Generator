@@ -6,7 +6,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, ValidationError
 
-from backend.models import Course, Quiz, QuizQuestion, RAGQuiz
+from backend.models import Course, DraftQuiz, Quiz, QuizQuestion, RAGQuiz
 
 load_dotenv(override=True)
 
@@ -130,7 +130,10 @@ def generate_quiz_with_telemetry(
     - "correct_answer" must match one of the 4 options word-for-word.
     - "explanation" should briefly explain why the correct answer is right.
     """
-    return generate_structured_json_with_telemetry(prompt=prompt, schema=Quiz)
+    draft, telemetry = generate_structured_json_with_telemetry(
+        prompt=prompt, schema=DraftQuiz
+    )
+    return Quiz(**draft.model_dump()), telemetry
 
 
 def generate_quiz(
@@ -191,7 +194,10 @@ def generate_quiz_from_course_with_telemetry(
     - "correct_answer" must match one of the 4 options word-for-word.
     - "explanation" should briefly explain why the correct answer is right.
     """
-    return generate_structured_json_with_telemetry(prompt=prompt, schema=Quiz)
+    draft, telemetry = generate_structured_json_with_telemetry(
+        prompt=prompt, schema=DraftQuiz
+    )
+    return Quiz(**draft.model_dump()), telemetry
 
 
 def generate_quiz_from_course(course: dict, num_questions: int = 5) -> Quiz:

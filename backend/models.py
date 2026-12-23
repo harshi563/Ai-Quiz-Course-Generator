@@ -2,6 +2,81 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 Difficulty = Literal["Beginner", "Intermediate", "Advanced"]
+QuizDifficultyInput = Literal["Beginner", "Intermediate", "Advanced", "Adaptive"]
+
+
+# --- Adaptive Bandit & Progress Models ---
+class BanditDecision(BaseModel):
+    context: str
+    chosen_difficulty: Difficulty
+    sampled_scores: dict[str, float]
+    reason: str
+
+
+class BanditArmStats(BaseModel):
+    arm: Difficulty
+    alpha: float
+    beta: float
+    expected_reward: float
+
+
+class BanditRecommendation(BaseModel):
+    learner_id: str
+    topic: str
+    context: str
+    topic_avg_percent: float | None = None
+    topic_attempts: int
+    recommended_difficulty: Difficulty
+    sampled_scores: dict[str, float]
+    posteriors: list[BanditArmStats]
+    reason: str
+
+
+class AttemptCreate(BaseModel):
+    learner_id: str = Field(default="guest", min_length=1, max_length=120)
+    quiz_id: str
+    quiz_title: str
+    topic: str
+    difficulty: Difficulty = "Beginner"
+    score: int = Field(..., ge=0)
+    total: int = Field(..., ge=1)
+    percent: int = Field(..., ge=0, le=100)
+    context_used: str | None = None
+
+
+class AttemptResponse(BaseModel):
+    id: str
+    learner_id: str
+    quiz_id: str
+    quiz_title: str
+    topic: str
+    difficulty: str
+    score: int
+    total: int
+    percent: int
+    reward: float
+    context_used: str
+    taken_at: str
+
+
+class TopicMastery(BaseModel):
+    topic: str
+    attempts_count: int
+    avg_percent: float
+    latest_percent: int
+    last_difficulty: str
+    status: Literal["Weak", "Developing", "Mastered"]
+
+
+class ProgressSummary(BaseModel):
+    learner_id: str
+    total_attempts: int
+    avg_percent: float
+    weak_topics: list[str]
+    topic_mastery: list[TopicMastery]
+    recent_attempts: list[AttemptResponse]
+    bandit_context: str
+    bandit_posteriors: list[BanditArmStats]
 
 
 # --- Agent Verification & Telemetry Models ---
@@ -47,7 +122,8 @@ class AgentTrace(BaseModel):
 class QuizRequest(BaseModel):
     topic: str = Field(..., min_length=2, max_length=150)
     num_questions: int = Field(default=5, ge=1, le=15)
-    difficulty: Difficulty = "Beginner"
+    difficulty: QuizDifficultyInput = "Beginner"
+    learner_id: str = Field(default="guest", max_length=120)
 
 
 class CourseQuizRequest(BaseModel):
@@ -98,6 +174,14 @@ class RegeneratedRAGQuestions(BaseModel):
     questions: list[RAGQuizQuestion]
 
 
+class DraftQuiz(BaseModel):
+    topic: str
+    title: str
+    difficulty: str = "Beginner"
+    estimated_minutes: int = 10
+    questions: list[QuizQuestion]
+
+
 class Quiz(BaseModel):
     topic: str
     title: str
@@ -106,6 +190,7 @@ class Quiz(BaseModel):
     source_doc_id: str | None = None
     source_doc_title: str | None = None
     agent_trace: AgentTrace | None = None
+    bandit_decision: BanditDecision | None = None
     questions: list[QuizQuestion]
 
 
@@ -170,7 +255,8 @@ class SavedDocument(BaseModel):
 class DocumentQuizRequest(BaseModel):
     focus_topic: str = Field(default="", max_length=150)
     num_questions: int = Field(default=5, ge=1, le=15)
-    difficulty: Difficulty = "Beginner"
+    difficulty: QuizDifficultyInput = "Beginner"
+    learner_id: str = Field(default="guest", max_length=120)
 
 
 class DocumentCourseRequest(BaseModel):
