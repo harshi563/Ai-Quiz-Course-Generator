@@ -1,18 +1,23 @@
-# LearnBridge — AI Quiz & Course Generator
+# LearnBridge — Adaptive AI Quiz & Course Platform
 
-LearnBridge is a full-stack AI learning platform that turns any topic into a structured multi-module course or an interactive multiple-choice quiz using **Google Gemini**, validates every AI response with **Pydantic v2**, persists content in **MongoDB Atlas**, and tracks learner progress in a **React + TypeScript** studio.
+LearnBridge is a full-stack LLM engineering & adaptive learning platform built with **FastAPI**, **React + TypeScript**, **Google Gemini**, and **MongoDB Atlas**. It combines **Hybrid RAG (BM25 + Gemini Embeddings + Reciprocal Rank Fusion)** with page-level citations, a **Generate → Verify → Regenerate Multi-Step Agent**, a **Contextual Thompson Sampling Bandit** for adaptive quiz difficulty, and **Prompt-Injection Defenses**.
 
 ---
 
-## Key Features
+## Key ML & AI Engineering Features
 
-- **AI Course Studio:** Generate multi-module courses with lesson summaries, detailed explanations, and selectable difficulty (`Beginner`, `Intermediate`, `Advanced`).
-- **AI Quiz Studio:** Generate multiple-choice quizzes with 4 options per question, instant grading, and per-question answer explanations.
-- **Course-to-Quiz Bridge ("Quiz Me on This Course"):** Generate a practice quiz directly from any saved course's modules and lessons.
-- **Strict Structured Output & Validation:** Uses Gemini JSON Schema (`response_schema`) combined with Pydantic v2 `@model_validator` checks (enforcing 4 options and exact answer matching) plus automatic retry handling for transient `503` errors.
-- **MongoDB Atlas Persistence & Auto-Seeding:** Stores all generated courses and quizzes in MongoDB Atlas using a pooled singleton client and idempotent first-run demo seeding.
-- **Interactive Learning Library & Progress Dashboard:** Filter by type, difficulty, or search query; track lesson completion; and visualize quiz scores over time with a progress trend chart.
-- **Dual Frontend Support:** Includes the primary React + TypeScript + Tailwind CSS app (`frontend-react/`) as well as an initial Streamlit prototype (`frontend/app.py`).
+- **PDF Upload & Hybrid RAG with Verifiable Citations:**
+  - Extracts PDF text page-by-page (`pypdf`), sanitizes prompt-injection patterns, and indexes 768-dim **`gemini-embedding-001`** vectors + text chunks in MongoDB Atlas.
+  - Retrieves passages using **Dense Cosine Similarity + Sparse `BM25Okapi`**, merged via **Reciprocal Rank Fusion (RRF)**.
+  - Displays **`source_page`**, **`source_chunk_id`**, and verbatim **`source_quote`** citations below explanations in `QuizView`.
+- **Multi-Step Quiz Verification Agent (`generate → verify → regenerate`):**
+  - Step 1 drafts questions; Step 2 audits every question for **factual grounding (1–5), ambiguity (1–5), distractor quality (1–5), and answer leakage**; Step 3 auto-regenerates flagged questions.
+  - Logs full step-by-step **latency (ms), token counts, and estimated USD cost** (`agent_trace`).
+- **Adaptive Learning & Contextual Thompson Sampling Bandit:**
+  - Persists quiz attempts in MongoDB Atlas, detects **Weak Topics** (`< 70%` avg or `< 65%` latest) with 1-click adaptive practice, and maintains per-context **Beta(α, β)** posteriors (`cold_start`, `struggling`, `developing`, `proficient`) updated via a **Zone-of-Proximal-Development (ZPD)** reward function.
+- **Prompt-Injection Safety & Rate Limiting:**
+  - Two-layer defense: regex sanitization + `<document_context>` XML delimiter isolation (reduced Attack Success Rate from **60.0% → 0.0%** in red-team testing; see [`EVALUATION.md`](./EVALUATION.md)).
+  - Per-IP sliding-window rate limiter (`HTTP 429`) protecting public AI generation & upload routes.
 
 ---
 
@@ -20,22 +25,10 @@ LearnBridge is a full-stack AI learning platform that turns any topic into a str
 
 ```mermaid
 flowchart LR
-    A[React + TypeScript UI<br/>Vite + Tailwind] -->|"/api proxy"| B[FastAPI Backend<br/>Uvicorn]
-    S[Streamlit Prototype<br/>frontend/app.py] -->|HTTP| B
-    B -->|"Prompt + Pydantic Schema"| C[Google Gemini API<br/>Structured JSON]
-    C -->|"Validated Quiz / Course"| B
-    B -->|"PyMongo Singleton"| D[(MongoDB Atlas<br/>courses & quizzes)]
-    A <-->|"Profiles & Study Progress"| E[(Browser localStorage)]
+    A[React 19 + TypeScript UI<br/>Vite + Tailwind] -->|HTTPS / Proxy| B[FastAPI Backend<br/>Rate Limiter + Security]
+    B -->|"Hybrid RAG: BM25 + gemini-embedding-001 + RRF"| D[(MongoDB Atlas<br/>courses, quizzes, chunks,<br/>attempts, bandit_states)]
+    B -->|"Agent: Generate -> Verify -> Regenerate<br/>+ Thompson Sampling Bandit"| C[Google Gemini 2.5 Flash<br/>Structured JSON]
 ```
-
----
-
-## Tech Stack
-
-- **Backend:** Python, FastAPI, Uvicorn, Pydantic v2, PyMongo (`pymongo[srv]`), `google-genai`
-- **Primary Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Lucide Icons
-- **Prototype Frontend:** Streamlit
-- **AI & Database:** Google Gemini API, MongoDB Atlas
 
 ---
 
@@ -43,82 +36,52 @@ flowchart LR
 
 ```text
 ├── backend/
-│   ├── main.py          # FastAPI routes & CORS configuration
-│   ├── llm.py           # Gemini structured JSON generation & retry logic
-│   ├── models.py        # Pydantic request/response schemas & validators
-│   └── db.py            # Singleton MongoDB Atlas client & seed data
-├── frontend-react/      # Primary React + TypeScript + Tailwind frontend
-│   ├── src/
-│   │   ├── App.tsx
-│   │   ├── api.ts
-│   │   ├── storage.ts
-│   │   ├── types.ts
-│   │   └── components/
-│   └── vite.config.ts
-├── frontend/
-│   └── app.py           # Alternative Streamlit frontend
-├── .env.example         # Environment variable template
-└── requirements.txt     # Python dependencies
+│   ├── main.py          # FastAPI routes, CORS, and rate limiting
+│   ├── agent.py         # Multi-step generate -> verify -> regenerate agent
+│   ├── rag.py           # PDF parsing, Gemini embeddings, BM25 + RRF retrieval
+│   ├── bandit.py        # Contextual Thompson Sampling & weak-topic detection
+│   ├── security.py      # Prompt-injection sanitizer & sliding-window rate limiter
+│   ├── llm.py           # Gemini structured JSON client & token/cost telemetry
+│   ├── models.py        # Pydantic v2 schemas & validators
+│   └── db.py            # Pooled MongoDB Atlas persistence
+├── frontend-react/      # Primary React 19 + TypeScript + Tailwind v4 app
+├── scripts/
+│   ├── run_safety_benchmark.py   # Prompt-injection ASR red-team benchmark
+│   └── run_eval_audit.py         # 100-question quality, latency & cost audit
+├── EVALUATION.md        # Reproducible safety & evaluation benchmark results
+├── Dockerfile           # Lightweight 512 MB-friendly container
+└── frontend/app.py      # Initial Streamlit prototype
 ```
-
----
-
-## API Endpoints
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/` | Health check |
-| `POST` | `/generate-quiz` | Generate and save a quiz (`topic`, `num_questions`, `difficulty`) |
-| `POST` | `/generate-course` | Generate and save a course (`topic`, `num_modules`, `difficulty`) |
-| `POST` | `/courses/{course_id}/generate-quiz` | Generate a quiz grounded in an existing course |
-| `GET` | `/quizzes` | List all saved quizzes (seeds starter data on first run) |
-| `DELETE` | `/quizzes/{quiz_id}` | Delete a quiz by ID |
-| `GET` | `/courses` | List all saved courses (seeds starter data on first run) |
-| `DELETE` | `/courses/{course_id}` | Delete a course by ID |
 
 ---
 
 ## Setup & Running Locally
 
-### 1. Configure Environment Variables
-Copy `.env.example` to `.env` in the project root and fill in your credentials:
+### 1. Environment Variables
+Copy `.env.example` to `.env` in the root folder and set:
+- `GEMINI_API_KEY` — Google Gemini API key
+- `GEMINI_MODEL` — e.g. `gemini-2.5-flash`
+- `MONGODB_URI` — MongoDB Atlas connection string (`mongodb+srv://...`)
+- `BACKEND_URL` — e.g. `http://127.0.0.1:8000`
+- `CORS_ORIGINS` — e.g. `http://localhost:5173,http://127.0.0.1:5173`
 
+### 2. Start Backend & Frontend
 ```bash
-cp .env.example .env
-```
-
-Required variables:
-- `GEMINI_API_KEY` — Your Google Gemini API key
-- `GEMINI_MODEL` — Model name (e.g., `gemini-2.5-flash`)
-- `MONGODB_URI` — Your MongoDB Atlas connection string (`mongodb+srv://...`)
-- `BACKEND_URL` — Backend URL (e.g., `http://127.0.0.1:8000`)
-- `CORS_ORIGINS` — Allowed frontend origins (e.g., `http://localhost:5173,http://127.0.0.1:5173`)
-
-### 2. Start the FastAPI Backend
-```bash
-pip install -r requirements.txt
+# Terminal 1 (Backend)
+source .venv/bin/activate
+pip install -r backend/requirements.txt
 uvicorn backend.main:app --reload --port 8000
-```
-Interactive API docs will be available at `http://127.0.0.1:8000/docs`.
 
-### 3. Start the React Frontend
-In a second terminal:
-```bash
+# Terminal 2 (React Frontend)
 cd frontend-react
 npm install
 npm run dev
 ```
-Open the local URL printed by Vite (typically `http://localhost:5173`).
-
-*(Optional)* To run the alternative Streamlit prototype instead:
-```bash
-streamlit run frontend/app.py
-```
 
 ---
 
-## Limitations & Future Work
+## Evaluation & Safety Benchmarks
 
-- **Server-Side Authentication & Access Control:** Learner profiles and progress currently use browser `localStorage` for MVP simplicity, and `DELETE` endpoints are open. Planned next step: FastAPI authentication with `bcrypt` password hashing, JWT tokens, and user-scoped ownership checks.
-- **Document-Grounded Generation (RAG):** Allow uploading PDFs or lecture notes so courses and quizzes are generated strictly from user-provided study material.
-- **Automated Test Suite:** Add `pytest` + `TestClient` integration tests with mocked Gemini/MongoDB responses.
+See **[`EVALUATION.md`](./EVALUATION.md)** for full methodology and per-test results:
+- **Prompt-Injection Red-Team (10 attacks):** Baseline ASR **60.0%** → Defended ASR **0.0%**
+- **100-Question Audit (`gemini-2.5-flash`):** Avg latency `7.28s` (generator) vs `12.47s` (full agent); avg cost `$0.00248` vs `$0.00379` per 5-question quiz.

@@ -1,6 +1,6 @@
 import os
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.agent import run_quiz_agent
@@ -56,8 +56,12 @@ from backend.rag import (
     extract_pdf_chunks,
     retrieve_relevant_chunks,
 )
+from backend.security import rate_limiter
 
 load_dotenv()
+
+AI_RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_AI_PER_MIN", "15"))
+UPLOAD_RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_UPLOAD_PER_MIN", "8"))
 
 app = FastAPI(
     title="LearnBridge — AI Quiz and Course Generator API",
@@ -86,7 +90,10 @@ def read_root():
 
 
 @app.post("/generate-quiz", response_model=SavedQuiz)
-def create_quiz(request: QuizRequest):
+def create_quiz(request: QuizRequest, http_request: Request):
+    rate_limiter.check(
+        http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
+    )
     try:
         bandit_decision = None
         chosen_difficulty = request.difficulty
@@ -116,7 +123,10 @@ def create_quiz(request: QuizRequest):
 
 
 @app.post("/generate-course", response_model=SavedCourse)
-def create_course(request: CourseRequest):
+def create_course(request: CourseRequest, http_request: Request):
+    rate_limiter.check(
+        http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
+    )
     try:
         course = generate_course(
             topic=request.topic,
@@ -131,7 +141,12 @@ def create_course(request: CourseRequest):
 
 
 @app.post("/courses/{course_id}/generate-quiz", response_model=SavedQuiz)
-def create_quiz_from_course(course_id: str, request: CourseQuizRequest):
+def create_quiz_from_course(
+    course_id: str, request: CourseQuizRequest, http_request: Request
+):
+    rate_limiter.check(
+        http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
+    )
     try:
         course = get_course_by_id(course_id)
         if not course:
@@ -186,7 +201,10 @@ def remove_course(course_id: str):
 
 # --- PDF Upload & Hybrid RAG Routes ---
 @app.post("/documents/upload", response_model=SavedDocument)
-def upload_document(file: UploadFile = File(...)):
+def upload_document(http_request: Request, file: UploadFile = File(...)):
+    rate_limiter.check(
+        http_request, bucket="pdf_upload", max_requests=UPLOAD_RATE_LIMIT_PER_MIN
+    )
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Please upload a valid .pdf file.")
 
@@ -227,7 +245,12 @@ def remove_document(doc_id: str):
 
 
 @app.post("/documents/{doc_id}/generate-quiz", response_model=SavedQuiz)
-def create_quiz_from_document(doc_id: str, request: DocumentQuizRequest):
+def create_quiz_from_document(
+    doc_id: str, request: DocumentQuizRequest, http_request: Request
+):
+    rate_limiter.check(
+        http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
+    )
     try:
         doc = get_document_by_id(doc_id)
         if not doc:
@@ -277,7 +300,12 @@ def create_quiz_from_document(doc_id: str, request: DocumentQuizRequest):
 
 
 @app.post("/documents/{doc_id}/generate-course", response_model=SavedCourse)
-def create_course_from_document(doc_id: str, request: DocumentCourseRequest):
+def create_course_from_document(
+    doc_id: str, request: DocumentCourseRequest, http_request: Request
+):
+    rate_limiter.check(
+        http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
+    )
     try:
         doc = get_document_by_id(doc_id)
         if not doc:

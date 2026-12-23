@@ -10,6 +10,8 @@ from google.genai import types
 from pypdf import PdfReader
 from rank_bm25 import BM25Okapi
 
+from backend.security import sanitize_document_text
+
 load_dotenv(override=True)
 
 EMBEDDING_MODEL = "gemini-embedding-001"
@@ -48,8 +50,10 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     return dot / (norm_a * norm_b)
 
 
-def extract_pdf_chunks(file_bytes: bytes, filename: str) -> tuple[str, int, list[dict]]:
-    """Extracts text from a PDF page-by-page and splits it into overlapping chunks."""
+def extract_pdf_chunks(
+    file_bytes: bytes, filename: str, sanitize: bool = True
+) -> tuple[str, int, list[dict]]:
+    """Extracts text from a PDF page-by-page, sanitizes injections, and splits into overlapping chunks."""
     if not file_bytes:
         raise RAGError("Uploaded PDF file is empty.")
     if len(file_bytes) > MAX_PDF_BYTES:
@@ -71,7 +75,11 @@ def extract_pdf_chunks(file_bytes: bytes, filename: str) -> tuple[str, int, list
     raw_title = ""
     if reader.metadata and getattr(reader.metadata, "title", None):
         raw_title = str(reader.metadata.title).strip()
-    title = raw_title or os.path.splitext(filename)[0].replace("_", " ").replace("-", " ").strip() or "Uploaded PDF"
+    title = (
+        raw_title
+        or os.path.splitext(filename)[0].replace("_", " ").replace("-", " ").strip()
+        or "Uploaded PDF"
+    )
 
     chunks: list[dict] = []
     step = max(1, CHUNK_WORDS - OVERLAP_WORDS)
@@ -83,6 +91,9 @@ def extract_pdf_chunks(file_bytes: bytes, filename: str) -> tuple[str, int, list
             page_text = ""
 
         cleaned = re.sub(r"\s+", " ", page_text).strip()
+        if sanitize and cleaned:
+            cleaned, _ = sanitize_document_text(cleaned)
+
         if not cleaned:
             continue
 
@@ -148,7 +159,9 @@ def embed_document_chunks(chunks: list[dict]) -> list[dict]:
                 break
             except Exception as exc:
                 last_exc = exc
-                if ("503" in str(exc) or "429" in str(exc) or "UNAVAILABLE" in str(exc)) and attempt < 2:
+                if (
+                    "503" in str(exc) or "429" in str(exc) or "UNAVAILABLE" in str(exc)
+                ) and attempt < 2:
                     time.sleep(1.5 * (attempt + 1))
                     continue
                 raise RAGError(f"Failed to embed PDF chunks: {exc}") from exc
@@ -184,7 +197,9 @@ def _embed_query(query: str) -> list[float]:
             raise RAGError("Empty query embedding returned by Gemini.")
         except Exception as exc:
             last_exc = exc
-            if ("503" in str(exc) or "429" in str(exc) or "UNAVAILABLE" in str(exc)) and attempt < 2:
+            if (
+                "503" in str(exc) or "429" in str(exc) or "UNAVAILABLE" in str(exc)
+            ) and attempt < 2:
                 time.sleep(1.5 * (attempt + 1))
                 continue
             raise RAGError(f"Failed to embed search query: {exc}") from exc
@@ -244,5 +259,4 @@ def retrieve_relevant_chunks(
     )[:top_k]
 
     selected = [chunks[idx] for idx in top_indices]
-    # Re-order selected passages in natural page order for clearer LLM reading
     return sorted(selected, key=lambda c: (c["page"], c["chunk_id"]))
