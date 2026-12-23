@@ -1,5 +1,29 @@
 export type Difficulty = "Beginner" | "Intermediate" | "Advanced";
 
+export interface AgentStepLog {
+  step: string;
+  status: string;
+  latency_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost_usd: number;
+  summary: string;
+}
+
+export interface AgentTrace {
+  pipeline: string;
+  initial_passed: number;
+  initial_total: number;
+  regenerated_count: number;
+  final_passed: number;
+  total_latency_ms: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  estimated_cost_usd: number;
+  flagged_issues: string[];
+  steps: AgentStepLog[];
+}
+
 export interface QuizQuestion {
   question: string;
   options: string[];
@@ -19,6 +43,7 @@ export interface SavedQuiz {
   estimated_minutes: number;
   source_doc_id?: string | null;
   source_doc_title?: string | null;
+  agent_trace?: AgentTrace | null;
   questions: QuizQuestion[];
 }
 

@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.agent import run_quiz_agent
 from backend.db import (
     DatabaseError,
     delete_course,
@@ -22,9 +23,6 @@ from backend.llm import (
     AIServiceError,
     generate_course,
     generate_course_from_rag,
-    generate_quiz,
-    generate_quiz_from_course,
-    generate_quiz_from_rag,
 )
 from backend.models import (
     CourseQuizRequest,
@@ -74,7 +72,8 @@ def read_root():
 @app.post("/generate-quiz", response_model=SavedQuiz)
 def create_quiz(request: QuizRequest):
     try:
-        quiz = generate_quiz(
+        quiz = run_quiz_agent(
+            mode="topic",
             topic=request.topic,
             num_questions=request.num_questions,
             difficulty=request.difficulty,
@@ -107,8 +106,10 @@ def create_quiz_from_course(course_id: str, request: CourseQuizRequest):
         course = get_course_by_id(course_id)
         if not course:
             raise HTTPException(status_code=404, detail="Course not found")
-        quiz = generate_quiz_from_course(
-            course=course, num_questions=request.num_questions
+        quiz = run_quiz_agent(
+            mode="course",
+            course=course,
+            num_questions=request.num_questions,
         )
         return save_quiz(quiz.model_dump())
     except AIServiceError as exc:
@@ -212,7 +213,8 @@ def create_quiz_from_document(doc_id: str, request: DocumentQuizRequest):
             query=request.focus_topic,
             top_k=min(10, len(chunks)),
         )
-        quiz = generate_quiz_from_rag(
+        quiz = run_quiz_agent(
+            mode="rag",
             doc_id=doc_id,
             doc_title=doc["title"],
             chunks=relevant_chunks,

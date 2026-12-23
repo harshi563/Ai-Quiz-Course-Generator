@@ -2,10 +2,13 @@ import { useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileText,
   HelpCircle,
   Quote,
   RotateCcw,
+  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import type { SavedQuiz } from "../types";
@@ -19,6 +22,7 @@ interface QuizViewProps {
 export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [showTrace, setShowTrace] = useState(false);
 
   const total = quiz.questions.length;
   const answeredCount = Object.keys(answers).length;
@@ -28,6 +32,7 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
     0
   );
   const percent = total > 0 ? Math.round((score / total) * 100) : 0;
+  const trace = quiz.agent_trace;
 
   const handleSubmit = () => {
     if (!allAnswered) return;
@@ -61,12 +66,21 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
             <h2 className="mt-1 text-2xl font-bold text-slate-900">
               {quiz.title}
             </h2>
-            {quiz.source_doc_title && (
-              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-                <FileText className="h-3.5 w-3.5" />
-                Grounded in PDF: {quiz.source_doc_title}
-              </span>
-            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {quiz.source_doc_title && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                  <FileText className="h-3.5 w-3.5" />
+                  Grounded in PDF: {quiz.source_doc_title}
+                </span>
+              )}
+              {trace && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Agent Verified · {trace.final_passed}/{trace.initial_total}{" "}
+                  passed · {(trace.total_latency_ms / 1000).toFixed(1)}s
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="rounded-xl bg-slate-50 px-4 py-2 text-right border border-slate-200">
@@ -102,6 +116,107 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
           />
         </div>
       </div>
+
+      {/* Multi-Step Agent Verification Trace */}
+      {trace && (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <button
+            type="button"
+            onClick={() => setShowTrace((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-slate-50/70 cursor-pointer"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                Agent Verification Trace
+              </span>
+              <span className="text-slate-400">·</span>
+              <span className="text-slate-600">
+                {trace.regenerated_count > 0
+                  ? `${trace.regenerated_count} question(s) auto-repaired`
+                  : "All questions passed on first audit"}
+              </span>
+              <span className="text-slate-400">·</span>
+              <span className="text-slate-500">
+                {trace.total_input_tokens + trace.total_output_tokens} tokens · $
+                {trace.estimated_cost_usd.toFixed(5)}
+              </span>
+            </div>
+
+            {showTrace ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+            )}
+          </button>
+
+          {showTrace && (
+            <div className="space-y-4 border-t border-slate-200 bg-slate-50/50 p-5 text-xs">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <p className="text-slate-500">Initial Audit</p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {trace.initial_passed} / {trace.initial_total}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <p className="text-slate-500">Regenerated</p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {trace.regenerated_count}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <p className="text-slate-500">Final Pass</p>
+                  <p className="mt-0.5 text-sm font-bold text-emerald-700">
+                    {trace.final_passed} / {trace.initial_total}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <p className="text-slate-500">Latency & Cost</p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {(trace.total_latency_ms / 1000).toFixed(2)}s · $
+                    {trace.estimated_cost_usd.toFixed(5)}
+                  </p>
+                </div>
+              </div>
+
+              {trace.flagged_issues.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-amber-900">
+                  <p className="font-semibold">
+                    Issues Caught & Auto-Repaired by Critic:
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                    {trace.flagged_issues.map((issue, i) => (
+                      <li key={i}>{issue}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <p className="font-semibold text-slate-700">Pipeline Steps</p>
+                {trace.steps.map((s, i) => (
+                  <div
+                    key={i}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                        {s.step}
+                      </span>
+                      <span className="text-slate-700">{s.summary}</span>
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      {s.latency_ms}ms · {s.input_tokens + s.output_tokens}{" "}
+                      tokens · ${s.estimated_cost_usd.toFixed(5)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Questions */}
       <div className="space-y-4">

@@ -4,6 +4,45 @@ from pydantic import BaseModel, Field, model_validator
 Difficulty = Literal["Beginner", "Intermediate", "Advanced"]
 
 
+# --- Agent Verification & Telemetry Models ---
+class QuestionVerification(BaseModel):
+    question_index: int
+    passed: bool
+    factual_grounding: int = Field(..., ge=1, le=5)
+    ambiguity_score: int = Field(..., ge=1, le=5)
+    distractor_quality: int = Field(..., ge=1, le=5)
+    answer_leakage: bool
+    issues: list[str] = Field(default_factory=list)
+
+
+class VerificationReport(BaseModel):
+    evaluations: list[QuestionVerification]
+
+
+class AgentStepLog(BaseModel):
+    step: str
+    status: str
+    latency_ms: int
+    input_tokens: int
+    output_tokens: int
+    estimated_cost_usd: float
+    summary: str
+
+
+class AgentTrace(BaseModel):
+    pipeline: str = "generate -> verify -> regenerate"
+    initial_passed: int
+    initial_total: int
+    regenerated_count: int
+    final_passed: int
+    total_latency_ms: int
+    total_input_tokens: int
+    total_output_tokens: int
+    estimated_cost_usd: float
+    flagged_issues: list[str] = Field(default_factory=list)
+    steps: list[AgentStepLog] = Field(default_factory=list)
+
+
 # --- Quiz Models ---
 class QuizRequest(BaseModel):
     topic: str = Field(..., min_length=2, max_length=150)
@@ -51,6 +90,14 @@ class RAGQuizQuestion(BaseModel):
         return self
 
 
+class RegeneratedTopicQuestions(BaseModel):
+    questions: list[QuizQuestion]
+
+
+class RegeneratedRAGQuestions(BaseModel):
+    questions: list[RAGQuizQuestion]
+
+
 class Quiz(BaseModel):
     topic: str
     title: str
@@ -58,6 +105,7 @@ class Quiz(BaseModel):
     estimated_minutes: int = 10
     source_doc_id: str | None = None
     source_doc_title: str | None = None
+    agent_trace: AgentTrace | None = None
     questions: list[QuizQuestion]
 
 
