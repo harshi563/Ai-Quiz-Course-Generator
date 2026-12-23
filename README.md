@@ -1,6 +1,6 @@
 # LearnBridge — Adaptive AI Quiz & Course Platform
 
-LearnBridge is a full-stack LLM engineering & adaptive learning platform built with **FastAPI**, **React + TypeScript**, **Google Gemini**, and **MongoDB Atlas**. It combines **Hybrid RAG (BM25 + Gemini Embeddings + Reciprocal Rank Fusion)** with page-level citations, a **Generate → Verify → Regenerate Multi-Step Agent**, a **Contextual Thompson Sampling Bandit** for adaptive quiz difficulty, and **Prompt-Injection Defenses**.
+LearnBridge is a full-stack LLM engineering & adaptive learning platform built with **FastAPI**, **React + TypeScript**, **Google Gemini**, and **MongoDB Atlas**. It combines **Hybrid RAG (BM25 + Gemini Embeddings + Reciprocal Rank Fusion)** with page-level citations, a **Generate → Verify → Regenerate Multi-Step Agent**, a **Contextual Thompson Sampling Bandit** for adaptive quiz difficulty, **Prompt-Injection Defenses**, and **`bcrypt` + JWT Authentication with Guest Mode**.
 
 ---
 
@@ -17,7 +17,9 @@ LearnBridge is a full-stack LLM engineering & adaptive learning platform built w
   - Persists quiz attempts in MongoDB Atlas, detects **Weak Topics** (`< 70%` avg or `< 65%` latest) with 1-click adaptive practice, and maintains per-context **Beta(α, β)** posteriors (`cold_start`, `struggling`, `developing`, `proficient`) updated via a **Zone-of-Proximal-Development (ZPD)** reward function.
 - **Prompt-Injection Safety & Rate Limiting:**
   - Two-layer defense: regex sanitization + `<document_context>` XML delimiter isolation (reduced Attack Success Rate from **60.0% → 0.0%** in red-team testing; see [`EVALUATION.md`](./EVALUATION.md)).
-  - Per-IP sliding-window rate limiter (`HTTP 429`) protecting public AI generation & upload routes.
+  - Per-IP sliding-window rate limiter (`HTTP 429`) protecting public AI generation, PDF upload, and auth routes.
+- **Encrypted Authentication + Guest Mode:**
+  - Server-side `POST /auth/signup`, `POST /auth/login`, and `GET /auth/me` using **`bcrypt` password hashing** (12 salt rounds) in MongoDB Atlas and signed **HS256 JWT** sessions—while keeping **Guest Mode** open so visitors can try all features immediately without signing up.
 
 ---
 
@@ -25,8 +27,8 @@ LearnBridge is a full-stack LLM engineering & adaptive learning platform built w
 
 ```mermaid
 flowchart LR
-    A[React 19 + TypeScript UI<br/>Vite + Tailwind] -->|HTTPS / Proxy| B[FastAPI Backend<br/>Rate Limiter + Security]
-    B -->|"Hybrid RAG: BM25 + gemini-embedding-001 + RRF"| D[(MongoDB Atlas<br/>courses, quizzes, chunks,<br/>attempts, bandit_states)]
+    A[React 19 + TypeScript UI<br/>Vite + Tailwind] -->|HTTPS / JWT + Guest Mode| B[FastAPI Backend<br/>Auth + Rate Limiter + Security]
+    B -->|"Hybrid RAG: BM25 + gemini-embedding-001 + RRF"| D[(MongoDB Atlas<br/>users, courses, quizzes,<br/>chunks, attempts, bandit_states)]
     B -->|"Agent: Generate -> Verify -> Regenerate<br/>+ Thompson Sampling Bandit"| C[Google Gemini 2.5 Flash<br/>Structured JSON]
 ```
 
@@ -36,7 +38,8 @@ flowchart LR
 
 ```text
 ├── backend/
-│   ├── main.py          # FastAPI routes, CORS, and rate limiting
+│   ├── main.py          # FastAPI routes, CORS, auth, and rate limiting
+│   ├── auth.py          # bcrypt password hashing & PyJWT session tokens
 │   ├── agent.py         # Multi-step generate -> verify -> regenerate agent
 │   ├── rag.py           # PDF parsing, Gemini embeddings, BM25 + RRF retrieval
 │   ├── bandit.py        # Contextual Thompson Sampling & weak-topic detection
@@ -62,6 +65,7 @@ Copy `.env.example` to `.env` in the root folder and set:
 - `GEMINI_API_KEY` — Google Gemini API key
 - `GEMINI_MODEL` — e.g. `gemini-2.5-flash`
 - `MONGODB_URI` — MongoDB Atlas connection string (`mongodb+srv://...`)
+- `JWT_SECRET` — Random secret key for signing JWT tokens (e.g. `openssl rand -hex 32`)
 - `BACKEND_URL` — e.g. `http://127.0.0.1:8000`
 - `CORS_ORIGINS` — e.g. `http://localhost:5173,http://127.0.0.1:5173`
 
