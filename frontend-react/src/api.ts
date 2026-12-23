@@ -16,9 +16,17 @@ async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
-      const data = (await res.json()) as { detail?: string };
-      if (data.detail) {
+      const data = (await res.json()) as {
+        detail?: string | Array<{ msg?: string }> | Record<string, unknown>;
+      };
+      if (typeof data.detail === "string") {
         message = data.detail;
+      } else if (Array.isArray(data.detail)) {
+        message = data.detail
+          .map((item) => item.msg || JSON.stringify(item))
+          .join("; ");
+      } else if (data.detail) {
+        message = JSON.stringify(data.detail);
       }
     } catch {
       const text = await res.text();
