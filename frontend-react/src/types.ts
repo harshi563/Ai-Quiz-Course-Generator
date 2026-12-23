@@ -5,6 +5,9 @@ export interface QuizQuestion {
   options: string[];
   correct_answer: string;
   explanation: string;
+  source_page?: number | null;
+  source_chunk_id?: string | null;
+  source_quote?: string | null;
 }
 
 export interface SavedQuiz {
@@ -14,6 +17,8 @@ export interface SavedQuiz {
   title: string;
   difficulty: string;
   estimated_minutes: number;
+  source_doc_id?: string | null;
+  source_doc_title?: string | null;
   questions: QuizQuestion[];
 }
 
@@ -37,7 +42,18 @@ export interface SavedCourse {
   description: string;
   difficulty: string;
   estimated_minutes: number;
+  source_doc_id?: string | null;
+  source_doc_title?: string | null;
   modules: CourseModule[];
+}
+
+export interface SavedDocument {
+  id: string;
+  filename: string;
+  title: string;
+  page_count: number;
+  chunk_count: number;
+  created_at: string;
 }
 
 export interface UserProfile {

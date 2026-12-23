@@ -1,4 +1,9 @@
-import type { Difficulty, SavedCourse, SavedQuiz } from "./types";
+import type {
+  Difficulty,
+  SavedCourse,
+  SavedDocument,
+  SavedQuiz,
+} from "./types";
 
 const RAW_API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 const API_BASE = RAW_API_BASE.replace(/\/+$/, "");
@@ -84,4 +89,64 @@ export async function deleteQuiz(quizId: string): Promise<void> {
 export async function deleteCourse(courseId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/courses/${courseId}`, { method: "DELETE" });
   await handleResponse<{ deleted: boolean }>(res);
+}
+
+// --- PDF Document & Hybrid RAG APIs ---
+export async function uploadDocument(file: File): Promise<SavedDocument> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_BASE}/documents/upload`, {
+    method: "POST",
+    body: formData,
+  });
+  return handleResponse<SavedDocument>(res);
+}
+
+export async function fetchDocuments(): Promise<SavedDocument[]> {
+  const res = await fetch(`${API_BASE}/documents`);
+  return handleResponse<SavedDocument[]>(res);
+}
+
+export async function deleteDocument(docId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/documents/${docId}`, {
+    method: "DELETE",
+  });
+  await handleResponse<{ deleted: boolean }>(res);
+}
+
+export async function generateQuizFromDocument(
+  docId: string,
+  focusTopic: string,
+  numQuestions: number,
+  difficulty: Difficulty
+): Promise<SavedQuiz> {
+  const res = await fetch(`${API_BASE}/documents/${docId}/generate-quiz`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      focus_topic: focusTopic,
+      num_questions: numQuestions,
+      difficulty,
+    }),
+  });
+  return handleResponse<SavedQuiz>(res);
+}
+
+export async function generateCourseFromDocument(
+  docId: string,
+  focusTopic: string,
+  numModules: number,
+  difficulty: Difficulty
+): Promise<SavedCourse> {
+  const res = await fetch(`${API_BASE}/documents/${docId}/generate-course`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      focus_topic: focusTopic,
+      num_modules: numModules,
+      difficulty,
+    }),
+  });
+  return handleResponse<SavedCourse>(res);
 }

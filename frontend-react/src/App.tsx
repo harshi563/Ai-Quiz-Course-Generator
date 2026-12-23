@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  FileText,
   HelpCircle,
   Loader2,
   LogOut,
@@ -11,16 +12,22 @@ import {
   Trash2,
   TrendingUp,
   Trophy,
+  Upload,
   UserPlus,
 } from "lucide-react";
 import {
   deleteCourse,
+  deleteDocument,
   deleteQuiz,
   fetchCourses,
+  fetchDocuments,
   fetchQuizzes,
   generateCourse,
+  generateCourseFromDocument,
   generateQuiz,
   generateQuizFromCourse,
+  generateQuizFromDocument,
+  uploadDocument,
 } from "./api";
 import { AuthModal } from "./components/AuthModal";
 import { CourseView } from "./components/CourseView";
@@ -37,6 +44,7 @@ import {
 import type {
   Difficulty,
   SavedCourse,
+  SavedDocument,
   SavedQuiz,
   UserProfile,
   UserProgress,
@@ -63,6 +71,7 @@ export function App() {
   // Data
   const [courses, setCourses] = useState<SavedCourse[]>([]);
   const [quizzes, setQuizzes] = useState<SavedQuiz[]>([]);
+  const [documents, setDocuments] = useState<SavedDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -78,14 +87,23 @@ export function App() {
   const [activeQuiz, setActiveQuiz] = useState<SavedQuiz | null>(null);
 
   // Studio generation
+  const [courseMode, setCourseMode] = useState<"topic" | "pdf">("topic");
+  const [quizMode, setQuizMode] = useState<"topic" | "pdf">("topic");
+  const [selectedDocId, setSelectedDocId] = useState<string>("");
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+
   const [courseTopic, setCourseTopic] = useState("");
+  const [courseFocusTopic, setCourseFocusTopic] = useState("");
   const [numModules, setNumModules] = useState(3);
   const [courseDifficulty, setCourseDifficulty] =
     useState<Difficulty>("Beginner");
+
   const [quizTopic, setQuizTopic] = useState("");
+  const [quizFocusTopic, setQuizFocusTopic] = useState("");
   const [numQuestions, setNumQuestions] = useState(5);
   const [quizDifficulty, setQuizDifficulty] =
     useState<Difficulty>("Beginner");
+
   const [generating, setGenerating] = useState<
     "course" | "quiz" | "course-quiz" | null
   >(null);
@@ -94,9 +112,17 @@ export function App() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [cList, qList] = await Promise.all([fetchCourses(), fetchQuizzes()]);
+      const [cList, qList, dList] = await Promise.all([
+        fetchCourses(),
+        fetchQuizzes(),
+        fetchDocuments(),
+      ]);
       setCourses(cList);
       setQuizzes(qList);
+      setDocuments(dList);
+      if (dList.length > 0) {
+        setSelectedDocId((prev) => prev || dList[0].id);
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Could not load library from backend."
@@ -122,59 +148,154 @@ export function App() {
     setProgress(loadProgress(null));
   };
 
-  const handleGenerateCourse = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!courseTopic.trim()) {
-      setErrorMsg("Please enter a course topic.");
-      return;
-    }
+  const handleUploadPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     setErrorMsg(null);
-    setGenerating("course");
+    setUploadingPdf(true);
     try {
-      const created = await generateCourse(
-        courseTopic.trim(),
-        numModules,
-        courseDifficulty
-      );
-      setCourses((prev) => [created, ...prev]);
-      setProgress(markItemGenerated(user, created.id));
-      setActiveCourse(created);
-      setCourseTopic("");
-      setView("view-course");
+      const uploaded = await uploadDocument(file);
+      setDocuments((prev) => [uploaded, ...prev]);
+      setSelectedDocId(uploaded.id);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Failed to generate course."
+        err instanceof Error ? err.message : "Failed to upload and index PDF."
       );
     } finally {
-      setGenerating(null);
+      setUploadingPdf(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleDeleteDocument = async (docId: string, title: string) => {
+    if (!window.confirm(`Delete indexed PDF "${title}"?`)) return;
+    try {
+      await deleteDocument(docId);
+      setDocuments((prev) => {
+        const remaining = prev.filter((d) => d.id !== docId);
+        if (selectedDocId === docId) {
+          setSelectedDocId(remaining[0]?.id || "");
+        }
+        return remaining;
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete PDF.");
+    }
+  };
+
+  const handleGenerateCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    if (courseMode === "topic") {
+      if (!courseTopic.trim()) {
+        setErrorMsg("Please enter a course topic.");
+        return;
+      }
+      setGenerating("course");
+      try {
+        const created = await generateCourse(
+          courseTopic.trim(),
+          numModules,
+          courseDifficulty
+        );
+        setCourses((prev) => [created, ...prev]);
+        setProgress(markItemGenerated(user, created.id));
+        setActiveCourse(created);
+        setCourseTopic("");
+        setView("view-course");
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Failed to generate course."
+        );
+      } finally {
+        setGenerating(null);
+      }
+    } else {
+      if (!selectedDocId) {
+        setErrorMsg("Please upload or select a PDF document first.");
+        return;
+      }
+      setGenerating("course");
+      try {
+        const created = await generateCourseFromDocument(
+          selectedDocId,
+          courseFocusTopic.trim(),
+          numModules,
+          courseDifficulty
+        );
+        setCourses((prev) => [created, ...prev]);
+        setProgress(markItemGenerated(user, created.id));
+        setActiveCourse(created);
+        setCourseFocusTopic("");
+        setView("view-course");
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Failed to generate course from PDF."
+        );
+      } finally {
+        setGenerating(null);
+      }
     }
   };
 
   const handleGenerateQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quizTopic.trim()) {
-      setErrorMsg("Please enter a quiz topic.");
-      return;
-    }
     setErrorMsg(null);
-    setGenerating("quiz");
-    try {
-      const created = await generateQuiz(
-        quizTopic.trim(),
-        numQuestions,
-        quizDifficulty
-      );
-      setQuizzes((prev) => [created, ...prev]);
-      setProgress(markItemGenerated(user, created.id));
-      setActiveQuiz(created);
-      setQuizTopic("");
-      setView("take-quiz");
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to generate quiz."
-      );
-    } finally {
-      setGenerating(null);
+
+    if (quizMode === "topic") {
+      if (!quizTopic.trim()) {
+        setErrorMsg("Please enter a quiz topic.");
+        return;
+      }
+      setGenerating("quiz");
+      try {
+        const created = await generateQuiz(
+          quizTopic.trim(),
+          numQuestions,
+          quizDifficulty
+        );
+        setQuizzes((prev) => [created, ...prev]);
+        setProgress(markItemGenerated(user, created.id));
+        setActiveQuiz(created);
+        setQuizTopic("");
+        setView("take-quiz");
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Failed to generate quiz."
+        );
+      } finally {
+        setGenerating(null);
+      }
+    } else {
+      if (!selectedDocId) {
+        setErrorMsg("Please upload or select a PDF document first.");
+        return;
+      }
+      setGenerating("quiz");
+      try {
+        const created = await generateQuizFromDocument(
+          selectedDocId,
+          quizFocusTopic.trim(),
+          numQuestions,
+          quizDifficulty
+        );
+        setQuizzes((prev) => [created, ...prev]);
+        setProgress(markItemGenerated(user, created.id));
+        setActiveQuiz(created);
+        setQuizFocusTopic("");
+        setView("take-quiz");
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Failed to generate quiz from PDF."
+        );
+      } finally {
+        setGenerating(null);
+      }
     }
   };
 
@@ -247,7 +368,6 @@ export function App() {
         )
       : 0;
 
-  // Chronological chart points (oldest -> newest, up to last 10 attempts)
   const chartAttempts = [...progress.quizAttempts].slice(0, 10).reverse();
   const chartPoints = chartAttempts.map((a, idx) => {
     const x =
@@ -264,6 +384,91 @@ export function App() {
     ["quiz-studio", "Quiz Studio"],
     ["progress", "My Progress"],
   ] as const;
+
+  const renderPdfSelector = () => (
+    <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold text-slate-800">
+            Knowledge Base PDFs (Hybrid BM25 + Gemini Embeddings)
+          </p>
+          <p className="text-[11px] text-slate-500">
+            Upload a lecture PDF, paper, or study notes (up to 10 MB / 60 pages).
+          </p>
+        </div>
+
+        <label className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer">
+          {uploadingPdf ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Indexing PDF...
+            </>
+          ) : (
+            <>
+              <Upload className="h-3.5 w-3.5" />
+              Upload PDF
+            </>
+          )}
+          <input
+            type="file"
+            accept="application/pdf"
+            disabled={uploadingPdf}
+            onChange={(e) => void handleUploadPdf(e)}
+            className="hidden"
+          />
+        </label>
+      </div>
+
+      {documents.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-slate-200 bg-white p-3 text-center text-xs text-slate-500">
+          No PDFs indexed yet. Click "Upload PDF" above to get started.
+        </p>
+      ) : (
+        <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
+          {documents.map((doc) => {
+            const isSelected = selectedDocId === doc.id;
+            return (
+              <div
+                key={doc.id}
+                onClick={() => setSelectedDocId(doc.id)}
+                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition cursor-pointer ${
+                  isSelected
+                    ? "border-blue-600 bg-blue-50/70 text-blue-950"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText
+                    className={`h-4 w-4 shrink-0 ${
+                      isSelected ? "text-blue-600" : "text-slate-400"
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{doc.title}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {doc.page_count} pages · {doc.chunk_count} indexed chunks
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    void handleDeleteDocument(doc.id, doc.title);
+                  }}
+                  title="Delete PDF"
+                  className="shrink-0 p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-white text-slate-900 flex flex-col">
@@ -384,9 +589,9 @@ export function App() {
                   Learning Library & Assessment Studio
                 </h1>
                 <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
-                  Study structured multi-module courses, track lesson mastery, and
-                  generate custom multiple-choice quizzes powered by Google Gemini
-                  and persisted in MongoDB Atlas.
+                  Study structured multi-module courses, upload PDFs for Hybrid
+                  RAG study guides with page citations, and take quizzes powered
+                  by Google Gemini and MongoDB Atlas.
                 </p>
               </div>
 
@@ -535,6 +740,12 @@ export function App() {
                                   <h3 className="mt-1.5 text-base font-bold text-slate-900">
                                     {course.title}
                                   </h3>
+                                  {course.source_doc_title && (
+                                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                      <FileText className="h-3 w-3" />
+                                      PDF RAG
+                                    </span>
+                                  )}
                                   <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
                                     {course.description}
                                   </p>
@@ -644,6 +855,12 @@ export function App() {
                                 <h3 className="mt-1.5 text-base font-bold text-slate-900">
                                   {quiz.title}
                                 </h3>
+                                {quiz.source_doc_title && (
+                                  <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                    <FileText className="h-3 w-3" />
+                                    PDF RAG · Citations
+                                  </span>
+                                )}
                                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                                   Evaluate your understanding of {quiz.topic} with
                                   instant answer grading and explanations.
@@ -703,26 +920,70 @@ export function App() {
               Generate a New Course
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Enter any subject. LearnBridge uses Google Gemini to build modules
-              and lessons, then saves it to MongoDB Atlas.
+              Generate a course from any topic, or upload a PDF to build a
+              course grounded in your own notes via Hybrid RAG.
             </p>
+
+            {/* Mode Switcher */}
+            <div className="mt-5 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setCourseMode("topic")}
+                className={`rounded-lg py-2 transition cursor-pointer ${
+                  courseMode === "topic"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                From Topic
+              </button>
+              <button
+                type="button"
+                onClick={() => setCourseMode("pdf")}
+                className={`rounded-lg py-2 transition cursor-pointer ${
+                  courseMode === "pdf"
+                    ? "bg-white text-blue-700 shadow-xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                From PDF (Hybrid RAG)
+              </button>
+            </div>
 
             <form
               onSubmit={(e) => void handleGenerateCourse(e)}
               className="mt-6 space-y-5"
             >
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Course Topic
-                </label>
-                <input
-                  type="text"
-                  value={courseTopic}
-                  onChange={(e) => setCourseTopic(e.target.value)}
-                  placeholder="e.g., Python Decorators, Neural Networks, SQL Indexing"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
+              {courseMode === "topic" ? (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Course Topic
+                  </label>
+                  <input
+                    type="text"
+                    value={courseTopic}
+                    onChange={(e) => setCourseTopic(e.target.value)}
+                    placeholder="e.g., Python Decorators, Neural Networks, SQL Indexing"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+              ) : (
+                <>
+                  {renderPdfSelector()}
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Focus Topic (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={courseFocusTopic}
+                      onChange={(e) => setCourseFocusTopic(e.target.value)}
+                      placeholder="Leave blank for entire PDF, or type e.g. Attention Mechanism"
+                      className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </>
+              )}
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
@@ -763,14 +1024,18 @@ export function App() {
 
               <button
                 type="submit"
-                disabled={generating !== null}
+                disabled={generating !== null || uploadingPdf}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
               >
                 {generating === "course" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Generating Course with Gemini...
+                    {courseMode === "pdf"
+                      ? "Retrieving Passages & Building Course..."
+                      : "Generating Course with Gemini..."}
                   </>
+                ) : courseMode === "pdf" ? (
+                  "Generate & Save PDF Course"
                 ) : (
                   "Generate & Save Course"
                 )}
@@ -789,26 +1054,70 @@ export function App() {
               Generate a New Assessment Quiz
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Create a custom multiple-choice quiz saved straight to MongoDB
-              Atlas.
+              Create a topic quiz or upload a PDF to generate questions with
+              exact page citations and source quotes.
             </p>
+
+            {/* Mode Switcher */}
+            <div className="mt-5 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setQuizMode("topic")}
+                className={`rounded-lg py-2 transition cursor-pointer ${
+                  quizMode === "topic"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                From Topic
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuizMode("pdf")}
+                className={`rounded-lg py-2 transition cursor-pointer ${
+                  quizMode === "pdf"
+                    ? "bg-white text-blue-700 shadow-xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                From PDF (Hybrid RAG + Citations)
+              </button>
+            </div>
 
             <form
               onSubmit={(e) => void handleGenerateQuiz(e)}
               className="mt-6 space-y-5"
             >
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Quiz Topic
-                </label>
-                <input
-                  type="text"
-                  value={quizTopic}
-                  onChange={(e) => setQuizTopic(e.target.value)}
-                  placeholder="e.g., Python Lists, REST APIs, Database Normalization"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
+              {quizMode === "topic" ? (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Quiz Topic
+                  </label>
+                  <input
+                    type="text"
+                    value={quizTopic}
+                    onChange={(e) => setQuizTopic(e.target.value)}
+                    placeholder="e.g., Python Lists, REST APIs, Database Normalization"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+              ) : (
+                <>
+                  {renderPdfSelector()}
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Focus Topic (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={quizFocusTopic}
+                      onChange={(e) => setQuizFocusTopic(e.target.value)}
+                      placeholder="Leave blank for entire PDF, or type e.g. Loss Functions"
+                      className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </>
+              )}
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
@@ -849,14 +1158,18 @@ export function App() {
 
               <button
                 type="submit"
-                disabled={generating !== null}
+                disabled={generating !== null || uploadingPdf}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
               >
                 {generating === "quiz" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Generating Quiz with Gemini...
+                    {quizMode === "pdf"
+                      ? "Running Hybrid RAG & Citing Passages..."
+                      : "Generating Quiz with Gemini..."}
                   </>
+                ) : quizMode === "pdf" ? (
+                  "Generate & Start Cited PDF Quiz"
                 ) : (
                   "Generate & Start Quiz"
                 )}
@@ -915,7 +1228,6 @@ export function App() {
               </div>
             </div>
 
-            {/* Quiz Score Trend Chart */}
             {chartPoints.length > 0 && (
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
                 <div className="mb-4 flex items-center justify-between">
@@ -942,12 +1254,7 @@ export function App() {
                           stroke="#e2e8f0"
                           strokeDasharray="4 4"
                         />
-                        <text
-                          x="8"
-                          y={y + 4}
-                          fontSize="11"
-                          fill="#64748b"
-                        >
+                        <text x="8" y={y + 4} fontSize="11" fill="#64748b">
                           {pct}%
                         </text>
                       </g>
@@ -1000,7 +1307,6 @@ export function App() {
               </div>
             )}
 
-            {/* Quiz Attempts History */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
               <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
                 <Trophy className="h-5 w-5 text-amber-500" />

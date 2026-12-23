@@ -2,7 +2,9 @@ import { useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
+  FileText,
   HelpCircle,
+  Quote,
   RotateCcw,
   XCircle,
 } from "lucide-react";
@@ -59,6 +61,12 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
             <h2 className="mt-1 text-2xl font-bold text-slate-900">
               {quiz.title}
             </h2>
+            {quiz.source_doc_title && (
+              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                <FileText className="h-3.5 w-3.5" />
+                Grounded in PDF: {quiz.source_doc_title}
+              </span>
+            )}
           </div>
 
           <div className="rounded-xl bg-slate-50 px-4 py-2 text-right border border-slate-200">
@@ -100,6 +108,9 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
         {quiz.questions.map((q, qIdx) => {
           const chosen = answers[qIdx];
           const isCorrect = chosen === q.correct_answer;
+          const hasCitation = Boolean(
+            q.source_page || q.source_chunk_id || q.source_quote
+          );
 
           return (
             <div
@@ -177,14 +188,42 @@ export function QuizView({ quiz, onBack, onSubmitAttempt }: QuizViewProps) {
               </div>
 
               {submitted && q.explanation && (
-                <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-700">
-                  <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-                  <p>
-                    <span className="font-semibold text-slate-900">
-                      Explanation:{" "}
-                    </span>
-                    {q.explanation}
-                  </p>
+                <div className="mt-4 space-y-2.5">
+                  <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-700">
+                    <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                    <p>
+                      <span className="font-semibold text-slate-900">
+                        Explanation:{" "}
+                      </span>
+                      {q.explanation}
+                    </p>
+                  </div>
+
+                  {hasCitation && (
+                    <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 text-xs text-slate-700">
+                      <div className="mb-1.5 flex flex-wrap items-center gap-2 font-semibold text-blue-800">
+                        <span className="inline-flex items-center gap-1">
+                          <Quote className="h-3.5 w-3.5" />
+                          Source Citation
+                        </span>
+                        {q.source_page && (
+                          <span className="rounded-md bg-white px-2 py-0.5 text-[11px] text-blue-700 border border-blue-200">
+                            Page {q.source_page}
+                          </span>
+                        )}
+                        {q.source_chunk_id && (
+                          <span className="rounded-md bg-white px-2 py-0.5 text-[11px] text-slate-600 border border-slate-200">
+                            Chunk {q.source_chunk_id}
+                          </span>
+                        )}
+                      </div>
+                      {q.source_quote && (
+                        <p className="italic leading-relaxed text-slate-600">
+                          "{q.source_quote}"
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -346,3 +346,78 @@ def delete_course(course_id: str) -> bool:
         return res.deleted_count > 0
     except PyMongoError as exc:
         raise DatabaseError(f"Failed to delete course: {exc}") from exc
+
+
+# --- Document & RAG Chunk Helpers ---
+def save_document_with_chunks(
+    filename: str, title: str, page_count: int, chunks: list[dict]
+) -> dict:
+    db = _get_database()
+    now = datetime.now(timezone.utc).isoformat()
+    doc_record = {
+        "filename": filename,
+        "title": title,
+        "page_count": page_count,
+        "chunk_count": len(chunks),
+        "created_at": now,
+    }
+    try:
+        doc_result = db["documents"].insert_one(doc_record)
+        doc_id = str(doc_result.inserted_id)
+
+        if chunks:
+            db["document_chunks"].create_index("doc_id")
+            chunk_docs = [{**chunk, "doc_id": doc_id} for chunk in chunks]
+            db["document_chunks"].insert_many(chunk_docs)
+
+        doc_record["_id"] = doc_result.inserted_id
+        return _format_document(doc_record)
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to save PDF document to MongoDB: {exc}") from exc
+
+
+def get_all_documents() -> list[dict]:
+    db = _get_database()
+    try:
+        cursor = db["documents"].find().sort("created_at", DESCENDING)
+        return [_format_document(doc) for doc in cursor]
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch documents from MongoDB: {exc}") from exc
+
+
+def get_document_by_id(doc_id: str) -> dict | None:
+    db = _get_database()
+    try:
+        obj_id = ObjectId(doc_id)
+    except InvalidId:
+        return None
+    try:
+        doc = db["documents"].find_one({"_id": obj_id})
+        return _format_document(doc) if doc else None
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch document from MongoDB: {exc}") from exc
+
+
+def get_chunks_by_doc_id(doc_id: str) -> list[dict]:
+    db = _get_database()
+    try:
+        cursor = db["document_chunks"].find({"doc_id": doc_id}, {"_id": 0})
+        return list(cursor)
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch document chunks from MongoDB: {exc}") from exc
+
+
+def delete_document(doc_id: str) -> bool:
+    db = _get_database()
+    try:
+        obj_id = ObjectId(doc_id)
+    except InvalidId:
+        return False
+    try:
+        res = db["documents"].delete_one({"_id": obj_id})
+        if res.deleted_count > 0:
+            db["document_chunks"].delete_many({"doc_id": doc_id})
+            return True
+        return False
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to delete document: {exc}") from exc

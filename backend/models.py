@@ -20,9 +20,30 @@ class QuizQuestion(BaseModel):
     options: list[str]
     correct_answer: str
     explanation: str
+    source_page: int | None = None
+    source_chunk_id: str | None = None
+    source_quote: str | None = None
 
     @model_validator(mode="after")
     def validate_options_and_answer(self) -> "QuizQuestion":
+        if len(self.options) != 4:
+            raise ValueError("Each question must have exactly 4 options.")
+        if self.correct_answer not in self.options:
+            raise ValueError("correct_answer must match one of the 4 options.")
+        return self
+
+
+class RAGQuizQuestion(BaseModel):
+    question: str
+    options: list[str]
+    correct_answer: str
+    explanation: str
+    source_page: int
+    source_chunk_id: str
+    source_quote: str
+
+    @model_validator(mode="after")
+    def validate_options_and_answer(self) -> "RAGQuizQuestion":
         if len(self.options) != 4:
             raise ValueError("Each question must have exactly 4 options.")
         if self.correct_answer not in self.options:
@@ -35,7 +56,17 @@ class Quiz(BaseModel):
     title: str
     difficulty: str = "Beginner"
     estimated_minutes: int = 10
+    source_doc_id: str | None = None
+    source_doc_title: str | None = None
     questions: list[QuizQuestion]
+
+
+class RAGQuiz(BaseModel):
+    topic: str
+    title: str
+    difficulty: str = "Beginner"
+    estimated_minutes: int = 10
+    questions: list[RAGQuizQuestion]
 
 
 class SavedQuiz(Quiz):
@@ -68,9 +99,33 @@ class Course(BaseModel):
     description: str
     difficulty: str = "Beginner"
     estimated_minutes: int = 30
+    source_doc_id: str | None = None
+    source_doc_title: str | None = None
     modules: list[CourseModule]
 
 
 class SavedCourse(Course):
     id: str
     created_at: str
+
+
+# --- Document / RAG Models ---
+class SavedDocument(BaseModel):
+    id: str
+    filename: str
+    title: str
+    page_count: int
+    chunk_count: int
+    created_at: str
+
+
+class DocumentQuizRequest(BaseModel):
+    focus_topic: str = Field(default="", max_length=150)
+    num_questions: int = Field(default=5, ge=1, le=15)
+    difficulty: Difficulty = "Beginner"
+
+
+class DocumentCourseRequest(BaseModel):
+    focus_topic: str = Field(default="", max_length=150)
+    num_modules: int = Field(default=3, ge=1, le=6)
+    difficulty: Difficulty = "Beginner"

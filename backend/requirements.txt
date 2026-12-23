@@ -3,3 +3,7 @@ uvicorn[standard]
 google-genai
 python-dotenv
 pymongo[srv]
+pypdf
+rank-bm25
+python-multipart
+numpy
