@@ -5,7 +5,7 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
 from pymongo import DESCENDING, MongoClient
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 load_dotenv()
 
@@ -470,3 +470,35 @@ def save_bandit_state(learner_id: str, contexts: dict) -> None:
         )
     except PyMongoError as exc:
         raise DatabaseError(f"Failed to save bandit state: {exc}") from exc
+
+
+# --- User Authentication Storage (bcrypt-hashed) ---
+def create_user(name: str, email: str, password_hash: str) -> dict | None:
+    db = _get_database()
+    clean_email = email.strip().lower()
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "name": name.strip(),
+        "email": clean_email,
+        "password_hash": password_hash,
+        "created_at": now,
+    }
+    try:
+        db["users"].create_index("email", unique=True)
+        result = db["users"].insert_one(doc)
+        doc["_id"] = result.inserted_id
+        return _format_document(doc)
+    except DuplicateKeyError:
+        return None
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to create user account: {exc}") from exc
+
+
+def get_user_by_email(email: str) -> dict | None:
+    db = _get_database()
+    clean_email = email.strip().lower()
+    try:
+        doc = db["users"].find_one({"email": clean_email})
+        return _format_document(doc) if doc else None
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch user account: {exc}") from exc

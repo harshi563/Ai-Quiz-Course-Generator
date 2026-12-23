@@ -145,9 +145,14 @@ export interface SavedDocument {
 }
 
 export interface UserProfile {
+  id: string;
   name: string;
   email: string;
-  password: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: UserProfile;
 }
 
 export interface QuizAttempt {

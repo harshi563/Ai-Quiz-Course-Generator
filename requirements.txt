@@ -6,6 +6,7 @@ python-dotenv
 pymongo[srv]
 requests
 pypdf
-python-multipart
 rank-bm25
-numpy
+python-multipart
+bcrypt
+PyJWT

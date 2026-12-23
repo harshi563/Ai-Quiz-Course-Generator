@@ -1,5 +1,7 @@
+import { getAuthToken } from "./storage";
 import type {
   AttemptResponse,
+  AuthResponse,
   BanditRecommendation,
   Difficulty,
   ProgressSummary,
@@ -11,6 +13,15 @@ import type {
 
 const RAW_API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 const API_BASE = RAW_API_BASE.replace(/\/+$/, "");
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  const token = getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -37,6 +48,32 @@ async function handleResponse<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+// --- Encrypted Auth APIs ---
+export async function signUpApi(
+  name: string,
+  email: string,
+  password: string
+): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE}/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, email, password }),
+  });
+  return handleResponse<AuthResponse>(res);
+}
+
+export async function loginApi(
+  email: string,
+  password: string
+): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  return handleResponse<AuthResponse>(res);
+}
+
 export async function generateQuiz(
   topic: string,
   numQuestions: number,
@@ -45,7 +82,7 @@ export async function generateQuiz(
 ): Promise<SavedQuiz> {
   const res = await fetch(`${API_BASE}/generate-quiz`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       topic,
       num_questions: numQuestions,
@@ -63,7 +100,7 @@ export async function generateCourse(
 ): Promise<SavedCourse> {
   const res = await fetch(`${API_BASE}/generate-course`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       topic,
       num_modules: numModules,
@@ -79,7 +116,7 @@ export async function generateQuizFromCourse(
 ): Promise<SavedQuiz> {
   const res = await fetch(`${API_BASE}/courses/${courseId}/generate-quiz`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ num_questions: numQuestions }),
   });
   return handleResponse<SavedQuiz>(res);
@@ -112,6 +149,7 @@ export async function uploadDocument(file: File): Promise<SavedDocument> {
 
   const res = await fetch(`${API_BASE}/documents/upload`, {
     method: "POST",
+    headers: authHeaders(),
     body: formData,
   });
   return handleResponse<SavedDocument>(res);
@@ -138,7 +176,7 @@ export async function generateQuizFromDocument(
 ): Promise<SavedQuiz> {
   const res = await fetch(`${API_BASE}/documents/${docId}/generate-quiz`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       focus_topic: focusTopic,
       num_questions: numQuestions,
@@ -157,7 +195,7 @@ export async function generateCourseFromDocument(
 ): Promise<SavedCourse> {
   const res = await fetch(`${API_BASE}/documents/${docId}/generate-course`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       focus_topic: focusTopic,
       num_modules: numModules,
@@ -173,7 +211,9 @@ export async function fetchBanditRecommendation(
   topic: string
 ): Promise<BanditRecommendation> {
   const params = new URLSearchParams({ learner_id: learnerId, topic });
-  const res = await fetch(`${API_BASE}/bandit/recommend?${params.toString()}`);
+  const res = await fetch(`${API_BASE}/bandit/recommend?${params.toString()}`, {
+    headers: authHeaders(),
+  });
   return handleResponse<BanditRecommendation>(res);
 }
 
@@ -190,7 +230,7 @@ export async function recordAttemptBackend(payload: {
 }): Promise<AttemptResponse> {
   const res = await fetch(`${API_BASE}/progress/attempts`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   return handleResponse<AttemptResponse>(res);
@@ -200,7 +240,8 @@ export async function fetchProgressSummary(
   learnerId: string
 ): Promise<ProgressSummary> {
   const res = await fetch(
-    `${API_BASE}/progress/${encodeURIComponent(learnerId)}`
+    `${API_BASE}/progress/${encodeURIComponent(learnerId)}`,
+    { headers: authHeaders() }
   );
   return handleResponse<ProgressSummary>(res);
 }

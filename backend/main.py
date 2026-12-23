@@ -4,6 +4,14 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.agent import run_quiz_agent
+from backend.auth import (
+    create_access_token,
+    decode_access_token,
+    extract_bearer_token,
+    get_optional_user,
+    hash_password,
+    verify_password,
+)
 from backend.bandit import (
     analyze_topic_mastery,
     compute_zpd_reward,
@@ -14,6 +22,7 @@ from backend.bandit import (
 )
 from backend.db import (
     DatabaseError,
+    create_user,
     delete_course,
     delete_document,
     delete_quiz,
@@ -25,6 +34,7 @@ from backend.db import (
     get_chunks_by_doc_id,
     get_course_by_id,
     get_document_by_id,
+    get_user_by_email,
     save_attempt,
     save_bandit_state,
     save_course,
@@ -39,16 +49,20 @@ from backend.llm import (
 from backend.models import (
     AttemptCreate,
     AttemptResponse,
+    AuthResponse,
+    AuthUser,
     BanditRecommendation,
     CourseQuizRequest,
     CourseRequest,
     DocumentCourseRequest,
     DocumentQuizRequest,
+    LoginRequest,
     ProgressSummary,
     QuizRequest,
     SavedCourse,
     SavedDocument,
     SavedQuiz,
+    SignUpRequest,
 )
 from backend.rag import (
     RAGError,
@@ -62,6 +76,7 @@ load_dotenv()
 
 AI_RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_AI_PER_MIN", "15"))
 UPLOAD_RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_UPLOAD_PER_MIN", "8"))
+AUTH_RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_AUTH_PER_MIN", "10"))
 
 app = FastAPI(
     title="LearnBridge — AI Quiz and Course Generator API",
@@ -84,9 +99,95 @@ if cors_origins:
     )
 
 
+def _resolve_learner_id(http_request: Request) -> str:
+    """Uses verified JWT email when logged in; otherwise defaults to 'guest' for public demo access."""
+    claims = get_optional_user(http_request)
+    if claims and claims.get("email"):
+        return str(claims["email"])
+    return "guest"
+
+
 @app.get("/")
 def read_root():
     return {"message": "LearnBridge API is running!"}
+
+
+# --- Encrypted Auth Routes (bcrypt + JWT) ---
+@app.post("/auth/signup", response_model=AuthResponse)
+def signup(request: SignUpRequest, http_request: Request):
+    rate_limiter.check(
+        http_request, bucket="auth", max_requests=AUTH_RATE_LIMIT_PER_MIN
+    )
+    clean_email = request.email.strip().lower()
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise HTTPException(
+            status_code=400, detail="Please enter a valid email address."
+        )
+
+    try:
+        pw_hash = hash_password(request.password)
+        created = create_user(
+            name=request.name, email=clean_email, password_hash=pw_hash
+        )
+        if created is None:
+            raise HTTPException(
+                status_code=409,
+                detail="An account with this email already exists. Please log in.",
+            )
+
+        token = create_access_token(
+            user_id=created["id"],
+            email=created["email"],
+            name=created["name"],
+        )
+        return AuthResponse(
+            token=token,
+            user=AuthUser(
+                id=created["id"], name=created["name"], email=created["email"]
+            ),
+        )
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/auth/login", response_model=AuthResponse)
+def login(request: LoginRequest, http_request: Request):
+    rate_limiter.check(
+        http_request, bucket="auth", max_requests=AUTH_RATE_LIMIT_PER_MIN
+    )
+    try:
+        user = get_user_by_email(request.email)
+        if not user or not verify_password(
+            request.password, user.get("password_hash", "")
+        ):
+            raise HTTPException(
+                status_code=401, detail="Invalid email or password."
+            )
+
+        token = create_access_token(
+            user_id=user["id"], email=user["email"], name=user["name"]
+        )
+        return AuthResponse(
+            token=token,
+            user=AuthUser(
+                id=user["id"], name=user["name"], email=user["email"]
+            ),
+        )
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/auth/me", response_model=AuthUser)
+def get_me(http_request: Request):
+    token = extract_bearer_token(http_request)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated.")
+    claims = decode_access_token(token)
+    return AuthUser(
+        id=str(claims["sub"]),
+        name=str(claims["name"]),
+        email=str(claims["email"]),
+    )
 
 
 @app.post("/generate-quiz", response_model=SavedQuiz)
@@ -95,11 +196,12 @@ def create_quiz(request: QuizRequest, http_request: Request):
         http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
     )
     try:
+        learner_id = _resolve_learner_id(http_request)
         bandit_decision = None
         chosen_difficulty = request.difficulty
         if request.difficulty == "Adaptive":
-            attempts = get_attempts_by_learner(request.learner_id)
-            bandit_state = get_bandit_state(request.learner_id)
+            attempts = get_attempts_by_learner(learner_id)
+            bandit_state = get_bandit_state(learner_id)
             decision, _, _, _ = thompson_select_difficulty(
                 bandit_state=bandit_state,
                 attempts=attempts,
@@ -261,12 +363,13 @@ def create_quiz_from_document(
                 status_code=404, detail="No indexed passages found for this document."
             )
 
+        learner_id = _resolve_learner_id(http_request)
         bandit_decision = None
         chosen_difficulty = request.difficulty
         topic_for_bandit = request.focus_topic.strip() or doc["title"]
         if request.difficulty == "Adaptive":
-            attempts = get_attempts_by_learner(request.learner_id)
-            bandit_state = get_bandit_state(request.learner_id)
+            attempts = get_attempts_by_learner(learner_id)
+            bandit_state = get_bandit_state(learner_id)
             decision, _, _, _ = thompson_select_difficulty(
                 bandit_state=bandit_state,
                 attempts=attempts,
@@ -340,17 +443,20 @@ def create_course_from_document(
 
 # --- Adaptive Learning & Contextual Bandit Routes ---
 @app.get("/bandit/recommend", response_model=BanditRecommendation)
-def recommend_difficulty(learner_id: str = "guest", topic: str = ""):
+def recommend_difficulty(
+    http_request: Request, learner_id: str = "guest", topic: str = ""
+):
     try:
-        attempts = get_attempts_by_learner(learner_id)
-        bandit_state = get_bandit_state(learner_id)
+        effective_id = _resolve_learner_id(http_request)
+        attempts = get_attempts_by_learner(effective_id)
+        bandit_state = get_bandit_state(effective_id)
         decision, topic_avg, count, posteriors = thompson_select_difficulty(
             bandit_state=bandit_state,
             attempts=attempts,
             topic=topic,
         )
         return BanditRecommendation(
-            learner_id=learner_id,
+            learner_id=effective_id,
             topic=topic,
             context=decision.context,
             topic_avg_percent=topic_avg,
@@ -365,9 +471,10 @@ def recommend_difficulty(learner_id: str = "guest", topic: str = ""):
 
 
 @app.post("/progress/attempts", response_model=AttemptResponse)
-def log_quiz_attempt(request: AttemptCreate):
+def log_quiz_attempt(request: AttemptCreate, http_request: Request):
     try:
-        prev_attempts = get_attempts_by_learner(request.learner_id)
+        effective_id = _resolve_learner_id(http_request)
+        prev_attempts = get_attempts_by_learner(effective_id)
         context_used = request.context_used or determine_context(
             prev_attempts, topic=request.topic
         )[0]
@@ -375,7 +482,7 @@ def log_quiz_attempt(request: AttemptCreate):
 
         saved = save_attempt(
             {
-                "learner_id": request.learner_id,
+                "learner_id": effective_id,
                 "quiz_id": request.quiz_id,
                 "quiz_title": request.quiz_title,
                 "topic": request.topic,
@@ -388,24 +495,25 @@ def log_quiz_attempt(request: AttemptCreate):
             }
         )
 
-        bandit_state = get_bandit_state(request.learner_id)
+        bandit_state = get_bandit_state(effective_id)
         updated_contexts = update_bandit_contexts(
             bandit_state=bandit_state,
             context=context_used,
             difficulty=request.difficulty,
             reward=reward,
         )
-        save_bandit_state(request.learner_id, updated_contexts)
+        save_bandit_state(effective_id, updated_contexts)
         return saved
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/progress/{learner_id}", response_model=ProgressSummary)
-def get_learner_progress(learner_id: str):
+def get_learner_progress(learner_id: str, http_request: Request):
     try:
-        attempts = get_attempts_by_learner(learner_id)
-        bandit_state = get_bandit_state(learner_id)
+        effective_id = _resolve_learner_id(http_request)
+        attempts = get_attempts_by_learner(effective_id)
+        bandit_state = get_bandit_state(effective_id)
         topic_mastery, weak_topics = analyze_topic_mastery(attempts)
         bandit_context, _, _ = determine_context(attempts, topic="")
         posteriors = get_context_posteriors(bandit_state, bandit_context)
@@ -419,7 +527,7 @@ def get_learner_progress(learner_id: str):
         )
 
         return ProgressSummary(
-            learner_id=learner_id,
+            learner_id=effective_id,
             total_attempts=len(attempts),
             avg_percent=avg_pct,
             weak_topics=weak_topics,

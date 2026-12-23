@@ -6,4 +6,5 @@ pymongo[srv]
 pypdf
 rank-bm25
 python-multipart
-numpy
+bcrypt
+PyJWT

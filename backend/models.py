@@ -5,6 +5,29 @@ Difficulty = Literal["Beginner", "Intermediate", "Advanced"]
 QuizDifficultyInput = Literal["Beginner", "Intermediate", "Advanced", "Adaptive"]
 
 
+# --- Auth Models ---
+class SignUpRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: str = Field(..., min_length=5, max_length=150)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=150)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class AuthUser(BaseModel):
+    id: str
+    name: str
+    email: str
+
+
+class AuthResponse(BaseModel):
+    token: str
+    user: AuthUser
+
+
 # --- Adaptive Bandit & Progress Models ---
 class BanditDecision(BaseModel):
     context: str
