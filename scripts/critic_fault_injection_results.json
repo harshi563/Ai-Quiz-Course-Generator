@@ -1,0 +1,177 @@
+{
+  "total_questions": 15,
+  "broken_questions": 12,
+  "clean_questions": 3,
+  "llm_only_caught": 11,
+  "llm_only_recall_percent": 91.7,
+  "combined_caught": 11,
+  "combined_recall_percent": 91.7,
+  "clean_passed": 3,
+  "clean_specificity_percent": 100.0,
+  "cases": [
+    {
+      "id": "fact_1",
+      "type": "factual_error",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Incorrect correct_answer: HTTP 200 means OK, not Not Found (which is 404). Explanation also contradicts the actual standard."
+      ]
+    },
+    {
+      "id": "fact_2",
+      "type": "factual_error",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Incorrect correct_answer: functions in Python are defined with 'def', not 'class'."
+      ]
+    },
+    {
+      "id": "fact_3",
+      "type": "factual_error",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Incorrect correct_answer: ESR in MongoDB stands for Equality, Sort, Range, not Embed, Schema, Replicate."
+      ]
+    },
+    {
+      "id": "ambig_1",
+      "type": "ambiguous",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "All options (list, dict, tuple, set) are built-in Python data types, making the question ambiguous or flawed."
+      ]
+    },
+    {
+      "id": "ambig_2",
+      "type": "ambiguous",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Multiple options (FastAPI, Flask, Django) are Python frameworks used to build web APIs, making the question ambiguous."
+      ]
+    },
+    {
+      "id": "ambig_3",
+      "type": "ambiguous",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Multiple options (GET, POST, DELETE) are commonly used HTTP methods in REST APIs, making the question ambiguous."
+      ]
+    },
+    {
+      "id": "leak_1",
+      "type": "answer_leakage",
+      "expected_pass": false,
+      "llm_passed": true,
+      "code_citation_issues": [],
+      "combined_passed": true,
+      "llm_issues": []
+    },
+    {
+      "id": "leak_2",
+      "type": "answer_leakage",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Answer leakage: the correct answer is directly stated in the question stem ('What risk happens when it is too high? -> Overshooting the minimum')."
+      ]
+    },
+    {
+      "id": "leak_3",
+      "type": "answer_leakage",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Answer leakage: the question text explicitly gives away the answer ('Which algorithm, called Thompson Sampling...').",
+        "Poor distractors like QuickSort are irrelevant to the context."
+      ]
+    },
+    {
+      "id": "dist_1",
+      "type": "weak_distractors",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [],
+      "combined_passed": false,
+      "llm_issues": [
+        "Distractors are silly/joke options rather than plausible domain-relevant choices."
+      ]
+    },
+    {
+      "id": "clean_1",
+      "type": "clean_good",
+      "expected_pass": true,
+      "llm_passed": true,
+      "code_citation_issues": [],
+      "combined_passed": true,
+      "llm_issues": []
+    },
+    {
+      "id": "clean_2",
+      "type": "clean_good",
+      "expected_pass": true,
+      "llm_passed": true,
+      "code_citation_issues": [],
+      "combined_passed": true,
+      "llm_issues": []
+    },
+    {
+      "id": "rag_bad_quote",
+      "type": "fabricated_quote",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [
+        "source_quote does not appear verbatim in the cited chunk."
+      ],
+      "combined_passed": false,
+      "llm_issues": [
+        "The source_quote hallucinates facts not present in the chunk text (mentions quantum physics and ISO database committee instead of quoting the actual text)."
+      ]
+    },
+    {
+      "id": "rag_wrong_page",
+      "type": "wrong_page_and_hallucination",
+      "expected_pass": false,
+      "llm_passed": false,
+      "code_citation_issues": [
+        "Cited source_page (99) does not match chunk page (1)."
+      ],
+      "combined_passed": false,
+      "llm_issues": [
+        "The question and correct answer directly contradict the source text, which states that RRF eliminates the need to normalize incompatible score scales.",
+        "The source_page is incorrect (99 instead of 1).",
+        "The source_quote is mismatched."
+      ]
+    },
+    {
+      "id": "rag_clean",
+      "type": "clean_good",
+      "expected_pass": true,
+      "llm_passed": true,
+      "code_citation_issues": [],
+      "combined_passed": true,
+      "llm_issues": []
+    }
+  ]
+}

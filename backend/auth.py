@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -83,3 +84,26 @@ def get_optional_user(request: Request) -> dict | None:
         )
     except jwt.InvalidTokenError:
         return None
+
+
+def require_authenticated_user(request: Request) -> dict:
+    """Requires a valid Bearer JWT token, otherwise raises 401 Unauthorized."""
+    token = extract_bearer_token(request)
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required. Please log in to perform this action.",
+        )
+    return decode_access_token(token)
+
+
+def resolve_guest_id(request: Request) -> str:
+    """
+    Reads an optional per-browser X-Guest-Id header so guests do not share history.
+    Always prefixes with 'guest:' so it can never impersonate a user email.
+    """
+    raw = request.headers.get("x-guest-id", "").strip()
+    clean = re.sub(r"[^a-zA-Z0-9_-]", "", raw)[:64]
+    if len(clean) >= 8:
+        return f"guest:{clean}"
+    return "guest"

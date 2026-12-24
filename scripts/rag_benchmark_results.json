@@ -1,0 +1,227 @@
+{
+  "pages": 15,
+  "queries": 25,
+  "bm25_only": {
+    "queries": 25,
+    "hit_at_1_percent": 92.0,
+    "hit_at_3_percent": 100.0,
+    "hit_at_5_percent": 100.0,
+    "mrr": 0.96
+  },
+  "dense_only": {
+    "queries": 25,
+    "hit_at_1_percent": 100.0,
+    "hit_at_3_percent": 100.0,
+    "hit_at_5_percent": 100.0,
+    "mrr": 1.0
+  },
+  "hybrid_rrf": {
+    "queries": 25,
+    "hit_at_1_percent": 100.0,
+    "hit_at_3_percent": 100.0,
+    "hit_at_5_percent": 100.0,
+    "mrr": 1.0
+  },
+  "details": [
+    {
+      "query": "Which HTTP status code is returned for Pydantic JSON validation errors?",
+      "style": "exact",
+      "gold_page": 1,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What error fires when someone hits the API too fast in one minute?",
+      "style": "paraphrase",
+      "gold_page": 1,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Why shouldn't you nest millions of growing comments inside a single MongoDB record?",
+      "style": "paraphrase",
+      "gold_page": 2,
+      "bm25_rank": 2,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "When is embedding nested arrays better than referencing collections?",
+      "style": "exact",
+      "gold_page": 2,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "In what order should compound index fields follow the ESR rule?",
+      "style": "exact",
+      "gold_page": 3,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "How do you detect a slow full-table scan versus using an index shortcut?",
+      "style": "paraphrase",
+      "gold_page": 3,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "How does FastAPI avoid freezing when running a blocking database library?",
+      "style": "paraphrase",
+      "gold_page": 4,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Which Python keyword pauses a coroutine during non-blocking network I/O?",
+      "style": "exact",
+      "gold_page": 4,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "How many salt rounds does bcrypt use here?",
+      "style": "exact",
+      "gold_page": 5,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What prevents precomputed lookup tables from cracking identical passwords?",
+      "style": "paraphrase",
+      "gold_page": 5,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What signing algorithm and expiry claim control JWT tokens?",
+      "style": "exact",
+      "gold_page": 6,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "How can the server recognize logged-in users without storing session rows?",
+      "style": "paraphrase",
+      "gold_page": 6,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Which BM25 parameter controls document length normalization?",
+      "style": "exact",
+      "gold_page": 7,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Which retrieval style handles literal error codes and rare acronyms best?",
+      "style": "paraphrase",
+      "gold_page": 7,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What task_type values are passed to gemini-embedding-001?",
+      "style": "exact",
+      "gold_page": 8,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "How do you match passages that mean the same thing with zero shared words?",
+      "style": "paraphrase",
+      "gold_page": 8,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What value of k is used in the Reciprocal Rank Fusion formula?",
+      "style": "exact",
+      "gold_page": 9,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "How do you combine two ranked lists whose raw numeric scores use different scales?",
+      "style": "paraphrase",
+      "gold_page": 9,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What threat occurs when sneaky commands are hidden inside uploaded PDFs?",
+      "style": "paraphrase",
+      "gold_page": 10,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Which XML tag isolates untrusted source material from instructions?",
+      "style": "exact",
+      "gold_page": 10,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What metrics are recorded inside agent_trace for every pipeline step?",
+      "style": "exact",
+      "gold_page": 11,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "How does the adaptive engine balance trying uncertain levels vs picking the winner?",
+      "style": "paraphrase",
+      "gold_page": 12,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "What ZPD reward score does a learner get for scoring 95% on Beginner?",
+      "style": "exact",
+      "gold_page": 13,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Why might training error oscillate and diverge instead of settling smoothly?",
+      "style": "paraphrase",
+      "gold_page": 14,
+      "bm25_rank": 2,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Which non-root UID and slim base image harden the backend Dockerfile?",
+      "style": "exact",
+      "gold_page": 15,
+      "bm25_rank": 1,
+      "dense_rank": 1,
+      "hybrid_rank": 1
+    }
+  ]
+}

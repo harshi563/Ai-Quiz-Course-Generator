@@ -1,4 +1,4 @@
-import { getAuthToken } from "./storage";
+import { getAuthToken, getOrCreateGuestId } from "./storage";
 import type {
   AttemptResponse,
   AuthResponse,
@@ -15,7 +15,10 @@ const RAW_API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 const API_BASE = RAW_API_BASE.replace(/\/+$/, "");
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra || {}) };
+  const headers: Record<string, string> = {
+    "X-Guest-Id": getOrCreateGuestId(),
+    ...(extra || {}),
+  };
   const token = getAuthToken();
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -123,22 +126,32 @@ export async function generateQuizFromCourse(
 }
 
 export async function fetchQuizzes(): Promise<SavedQuiz[]> {
-  const res = await fetch(`${API_BASE}/quizzes`);
+  const res = await fetch(`${API_BASE}/quizzes`, {
+    headers: authHeaders(),
+  });
   return handleResponse<SavedQuiz[]>(res);
 }
 
 export async function fetchCourses(): Promise<SavedCourse[]> {
-  const res = await fetch(`${API_BASE}/courses`);
+  const res = await fetch(`${API_BASE}/courses`, {
+    headers: authHeaders(),
+  });
   return handleResponse<SavedCourse[]>(res);
 }
 
 export async function deleteQuiz(quizId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/quizzes/${quizId}`, { method: "DELETE" });
+  const res = await fetch(`${API_BASE}/quizzes/${quizId}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
   await handleResponse<{ deleted: boolean }>(res);
 }
 
 export async function deleteCourse(courseId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/courses/${courseId}`, { method: "DELETE" });
+  const res = await fetch(`${API_BASE}/courses/${courseId}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
   await handleResponse<{ deleted: boolean }>(res);
 }
 
@@ -156,13 +169,16 @@ export async function uploadDocument(file: File): Promise<SavedDocument> {
 }
 
 export async function fetchDocuments(): Promise<SavedDocument[]> {
-  const res = await fetch(`${API_BASE}/documents`);
+  const res = await fetch(`${API_BASE}/documents`, {
+    headers: authHeaders(),
+  });
   return handleResponse<SavedDocument[]>(res);
 }
 
 export async function deleteDocument(docId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/documents/${docId}`, {
     method: "DELETE",
+    headers: authHeaders(),
   });
   await handleResponse<{ deleted: boolean }>(res);
 }

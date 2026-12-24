@@ -10,6 +10,8 @@ from backend.auth import (
     extract_bearer_token,
     get_optional_user,
     hash_password,
+    require_authenticated_user,
+    resolve_guest_id,
     verify_password,
 )
 from backend.bandit import (
@@ -34,6 +36,7 @@ from backend.db import (
     get_chunks_by_doc_id,
     get_course_by_id,
     get_document_by_id,
+    get_quiz_by_id,
     get_user_by_email,
     save_attempt,
     save_bandit_state,
@@ -100,11 +103,11 @@ if cors_origins:
 
 
 def _resolve_learner_id(http_request: Request) -> str:
-    """Uses verified JWT email when logged in; otherwise defaults to 'guest' for public demo access."""
+    """Uses verified JWT email when logged in; otherwise uses per-browser guest:<id>."""
     claims = get_optional_user(http_request)
     if claims and claims.get("email"):
         return str(claims["email"])
-    return "guest"
+    return resolve_guest_id(http_request)
 
 
 @app.get("/")
@@ -217,7 +220,10 @@ def create_quiz(request: QuizRequest, http_request: Request):
             difficulty=chosen_difficulty,
         )
         quiz.bandit_decision = bandit_decision
-        return save_quiz(quiz.model_dump())
+        payload = quiz.model_dump()
+        payload["owner_id"] = learner_id
+        payload["is_public"] = False
+        return save_quiz(payload)
     except AIServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except DatabaseError as exc:
@@ -230,12 +236,16 @@ def create_course(request: CourseRequest, http_request: Request):
         http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
     )
     try:
+        learner_id = _resolve_learner_id(http_request)
         course = generate_course(
             topic=request.topic,
             num_modules=request.num_modules,
             difficulty=request.difficulty,
         )
-        return save_course(course.model_dump())
+        payload = course.model_dump()
+        payload["owner_id"] = learner_id
+        payload["is_public"] = False
+        return save_course(payload)
     except AIServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except DatabaseError as exc:
@@ -250,15 +260,24 @@ def create_quiz_from_course(
         http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
     )
     try:
+        learner_id = _resolve_learner_id(http_request)
         course = get_course_by_id(course_id)
         if not course:
             raise HTTPException(status_code=404, detail="Course not found")
+        if not course.get("is_public") and course.get("owner_id") != learner_id:
+            raise HTTPException(
+                status_code=403, detail="You do not have access to this course."
+            )
+
         quiz = run_quiz_agent(
             mode="course",
             course=course,
             num_questions=request.num_questions,
         )
-        return save_quiz(quiz.model_dump())
+        payload = quiz.model_dump()
+        payload["owner_id"] = learner_id
+        payload["is_public"] = False
+        return save_quiz(payload)
     except AIServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except DatabaseError as exc:
@@ -266,36 +285,54 @@ def create_quiz_from_course(
 
 
 @app.get("/quizzes", response_model=list[SavedQuiz])
-def list_quizzes():
+def list_quizzes(http_request: Request):
     try:
-        return get_all_quizzes()
+        owner_id = _resolve_learner_id(http_request)
+        return get_all_quizzes(owner_id=owner_id)
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.delete("/quizzes/{quiz_id}")
-def remove_quiz(quiz_id: str):
+def remove_quiz(quiz_id: str, http_request: Request):
+    user = require_authenticated_user(http_request)
     try:
-        if not delete_quiz(quiz_id):
+        quiz = get_quiz_by_id(quiz_id)
+        if not quiz:
             raise HTTPException(status_code=404, detail="Quiz not found")
+        if quiz.get("owner_id") != user["email"]:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only delete quizzes you created.",
+            )
+        delete_quiz(quiz_id)
         return {"deleted": True}
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/courses", response_model=list[SavedCourse])
-def list_courses():
+def list_courses(http_request: Request):
     try:
-        return get_all_courses()
+        owner_id = _resolve_learner_id(http_request)
+        return get_all_courses(owner_id=owner_id)
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.delete("/courses/{course_id}")
-def remove_course(course_id: str):
+def remove_course(course_id: str, http_request: Request):
+    user = require_authenticated_user(http_request)
     try:
-        if not delete_course(course_id):
+        course = get_course_by_id(course_id)
+        if not course:
             raise HTTPException(status_code=404, detail="Course not found")
+        if course.get("owner_id") != user["email"]:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only delete courses you created.",
+            )
+        delete_course(course_id)
         return {"deleted": True}
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -311,6 +348,7 @@ def upload_document(http_request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Please upload a valid .pdf file.")
 
     try:
+        owner_id = _resolve_learner_id(http_request)
         file_bytes = file.file.read()
         title, page_count, raw_chunks = extract_pdf_chunks(file_bytes, file.filename)
         embedded_chunks = embed_document_chunks(raw_chunks)
@@ -319,6 +357,7 @@ def upload_document(http_request: Request, file: UploadFile = File(...)):
             title=title,
             page_count=page_count,
             chunks=embedded_chunks,
+            owner_id=owner_id,
         )
     except RAGError as exc:
         msg = str(exc)
@@ -329,18 +368,27 @@ def upload_document(http_request: Request, file: UploadFile = File(...)):
 
 
 @app.get("/documents", response_model=list[SavedDocument])
-def list_documents():
+def list_documents(http_request: Request):
     try:
-        return get_all_documents()
+        owner_id = _resolve_learner_id(http_request)
+        return get_all_documents(owner_id=owner_id)
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.delete("/documents/{doc_id}")
-def remove_document(doc_id: str):
+def remove_document(doc_id: str, http_request: Request):
+    user = require_authenticated_user(http_request)
     try:
-        if not delete_document(doc_id):
+        doc = get_document_by_id(doc_id)
+        if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
+        if doc.get("owner_id") != user["email"]:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only delete documents you uploaded.",
+            )
+        delete_document(doc_id)
         return {"deleted": True}
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -354,16 +402,22 @@ def create_quiz_from_document(
         http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
     )
     try:
+        learner_id = _resolve_learner_id(http_request)
         doc = get_document_by_id(doc_id)
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
+        if doc.get("owner_id") != learner_id:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this private document.",
+            )
+
         chunks = get_chunks_by_doc_id(doc_id)
         if not chunks:
             raise HTTPException(
                 status_code=404, detail="No indexed passages found for this document."
             )
 
-        learner_id = _resolve_learner_id(http_request)
         bandit_decision = None
         chosen_difficulty = request.difficulty
         topic_for_bandit = request.focus_topic.strip() or doc["title"]
@@ -393,7 +447,10 @@ def create_quiz_from_document(
             focus_topic=request.focus_topic,
         )
         quiz.bandit_decision = bandit_decision
-        return save_quiz(quiz.model_dump())
+        payload = quiz.model_dump()
+        payload["owner_id"] = learner_id
+        payload["is_public"] = False
+        return save_quiz(payload)
     except RAGError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except AIServiceError as exc:
@@ -410,9 +467,16 @@ def create_course_from_document(
         http_request, bucket="ai_gen", max_requests=AI_RATE_LIMIT_PER_MIN
     )
     try:
+        learner_id = _resolve_learner_id(http_request)
         doc = get_document_by_id(doc_id)
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
+        if doc.get("owner_id") != learner_id:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this private document.",
+            )
+
         chunks = get_chunks_by_doc_id(doc_id)
         if not chunks:
             raise HTTPException(
@@ -432,7 +496,10 @@ def create_course_from_document(
             difficulty=request.difficulty,
             focus_topic=request.focus_topic,
         )
-        return save_course(course.model_dump())
+        payload = course.model_dump()
+        payload["owner_id"] = learner_id
+        payload["is_public"] = False
+        return save_course(payload)
     except RAGError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except AIServiceError as exc:

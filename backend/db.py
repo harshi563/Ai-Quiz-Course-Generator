@@ -18,6 +18,7 @@ SEED_COURSES = [
         "description": "Design document schemas, compound indexes, and resilient read/write patterns for cloud-native Python apps.",
         "difficulty": "Advanced",
         "estimated_minutes": 40,
+        "is_public": True,
         "modules": [
             {
                 "module_number": 1,
@@ -43,6 +44,7 @@ SEED_COURSES = [
         "description": "Build intuition for gradient descent, bias-variance tradeoffs, loss landscapes, and model evaluation.",
         "difficulty": "Beginner",
         "estimated_minutes": 30,
+        "is_public": True,
         "modules": [
             {
                 "module_number": 1,
@@ -68,6 +70,7 @@ SEED_COURSES = [
         "description": "Master Python's asyncio event loop, non-blocking I/O patterns, and high-throughput FastAPI endpoints.",
         "difficulty": "Intermediate",
         "estimated_minutes": 35,
+        "is_public": True,
         "modules": [
             {
                 "module_number": 1,
@@ -100,6 +103,7 @@ SEED_QUIZZES = [
         "title": "MongoDB Atlas Schema & Indexing Quiz",
         "difficulty": "Advanced",
         "estimated_minutes": 10,
+        "is_public": True,
         "questions": [
             {
                 "question": "In MongoDB's ESR rule for compound indexes, what order should fields follow?",
@@ -136,6 +140,7 @@ SEED_QUIZZES = [
         "title": "Applied ML Optimization Assessment",
         "difficulty": "Beginner",
         "estimated_minutes": 8,
+        "is_public": True,
         "questions": [
             {
                 "question": "What happens if a model has high training accuracy but poor validation accuracy?",
@@ -177,6 +182,7 @@ SEED_QUIZZES = [
         "title": "Python Async & FastAPI Mastery Check",
         "difficulty": "Intermediate",
         "estimated_minutes": 12,
+        "is_public": True,
         "questions": [
             {
                 "question": "How does FastAPI execute a normal synchronous `def` route handler?",
@@ -243,20 +249,32 @@ def _get_database():
 
 
 def _seed_starter_data_once(db):
-    """Seeds initial demo courses & quizzes once if the database has never been seeded."""
-    if db["meta"].find_one({"_id": "seeded_v1"}):
-        return
-
+    """Seeds initial demo courses & quizzes once and ensures starter items are marked public."""
     now = datetime.now(timezone.utc).isoformat()
-    if db["courses"].count_documents({}) == 0:
-        docs = [{**course, "created_at": now} for course in SEED_COURSES]
-        db["courses"].insert_many(docs)
+    if not db["meta"].find_one({"_id": "seeded_v1"}):
+        if db["courses"].count_documents({}) == 0:
+            docs = [{**course, "created_at": now} for course in SEED_COURSES]
+            db["courses"].insert_many(docs)
 
-    if db["quizzes"].count_documents({}) == 0:
-        docs = [{**quiz, "created_at": now} for quiz in SEED_QUIZZES]
-        db["quizzes"].insert_many(docs)
+        if db["quizzes"].count_documents({}) == 0:
+            docs = [{**quiz, "created_at": now} for quiz in SEED_QUIZZES]
+            db["quizzes"].insert_many(docs)
 
-    db["meta"].update_one({"_id": "seeded_v1"}, {"$set": {"done": True}}, upsert=True)
+        db["meta"].update_one({"_id": "seeded_v1"}, {"$set": {"done": True}}, upsert=True)
+
+    # One-time backfill for already-seeded databases so the 3 starter demos stay visible
+    if not db["meta"].find_one({"_id": "seeded_v2_public"}):
+        seed_course_titles = [c["title"] for c in SEED_COURSES]
+        seed_quiz_titles = [q["title"] for q in SEED_QUIZZES]
+        db["courses"].update_many(
+            {"title": {"$in": seed_course_titles}, "owner_id": {"$exists": False}},
+            {"$set": {"is_public": True}},
+        )
+        db["quizzes"].update_many(
+            {"title": {"$in": seed_quiz_titles}, "owner_id": {"$exists": False}},
+            {"$set": {"is_public": True}},
+        )
+        db["meta"].update_one({"_id": "seeded_v2_public"}, {"$set": {"done": True}}, upsert=True)
 
 
 def _format_document(doc: dict) -> dict:
@@ -270,6 +288,7 @@ def save_quiz(quiz_data: dict) -> dict:
     document = dict(quiz_data)
     document["created_at"] = datetime.now(timezone.utc).isoformat()
     try:
+        db["quizzes"].create_index("owner_id")
         result = db["quizzes"].insert_one(document)
         document["_id"] = result.inserted_id
         return _format_document(document)
@@ -277,14 +296,32 @@ def save_quiz(quiz_data: dict) -> dict:
         raise DatabaseError(f"Failed to save quiz to MongoDB: {exc}") from exc
 
 
-def get_all_quizzes() -> list[dict]:
+def get_all_quizzes(owner_id: str | None = None) -> list[dict]:
     db = _get_database()
     try:
         _seed_starter_data_once(db)
-        cursor = db["quizzes"].find().sort("created_at", DESCENDING)
+        query = (
+            {"$or": [{"owner_id": owner_id}, {"is_public": True}]}
+            if owner_id
+            else {"is_public": True}
+        )
+        cursor = db["quizzes"].find(query).sort("created_at", DESCENDING)
         return [_format_document(doc) for doc in cursor]
     except PyMongoError as exc:
         raise DatabaseError(f"Failed to fetch quizzes from MongoDB: {exc}") from exc
+
+
+def get_quiz_by_id(quiz_id: str) -> dict | None:
+    db = _get_database()
+    try:
+        obj_id = ObjectId(quiz_id)
+    except InvalidId:
+        return None
+    try:
+        doc = db["quizzes"].find_one({"_id": obj_id})
+        return _format_document(doc) if doc else None
+    except PyMongoError as exc:
+        raise DatabaseError(f"Failed to fetch quiz from MongoDB: {exc}") from exc
 
 
 def delete_quiz(quiz_id: str) -> bool:
@@ -305,6 +342,7 @@ def save_course(course_data: dict) -> dict:
     document = dict(course_data)
     document["created_at"] = datetime.now(timezone.utc).isoformat()
     try:
+        db["courses"].create_index("owner_id")
         result = db["courses"].insert_one(document)
         document["_id"] = result.inserted_id
         return _format_document(document)
@@ -312,11 +350,16 @@ def save_course(course_data: dict) -> dict:
         raise DatabaseError(f"Failed to save course to MongoDB: {exc}") from exc
 
 
-def get_all_courses() -> list[dict]:
+def get_all_courses(owner_id: str | None = None) -> list[dict]:
     db = _get_database()
     try:
         _seed_starter_data_once(db)
-        cursor = db["courses"].find().sort("created_at", DESCENDING)
+        query = (
+            {"$or": [{"owner_id": owner_id}, {"is_public": True}]}
+            if owner_id
+            else {"is_public": True}
+        )
+        cursor = db["courses"].find(query).sort("created_at", DESCENDING)
         return [_format_document(doc) for doc in cursor]
     except PyMongoError as exc:
         raise DatabaseError(f"Failed to fetch courses from MongoDB: {exc}") from exc
@@ -350,7 +393,11 @@ def delete_course(course_id: str) -> bool:
 
 # --- Document & RAG Chunk Helpers ---
 def save_document_with_chunks(
-    filename: str, title: str, page_count: int, chunks: list[dict]
+    filename: str,
+    title: str,
+    page_count: int,
+    chunks: list[dict],
+    owner_id: str = "guest",
 ) -> dict:
     db = _get_database()
     now = datetime.now(timezone.utc).isoformat()
@@ -359,9 +406,11 @@ def save_document_with_chunks(
         "title": title,
         "page_count": page_count,
         "chunk_count": len(chunks),
+        "owner_id": owner_id,
         "created_at": now,
     }
     try:
+        db["documents"].create_index("owner_id")
         doc_result = db["documents"].insert_one(doc_record)
         doc_id = str(doc_result.inserted_id)
 
@@ -376,10 +425,14 @@ def save_document_with_chunks(
         raise DatabaseError(f"Failed to save PDF document to MongoDB: {exc}") from exc
 
 
-def get_all_documents() -> list[dict]:
+def get_all_documents(owner_id: str) -> list[dict]:
     db = _get_database()
     try:
-        cursor = db["documents"].find().sort("created_at", DESCENDING)
+        cursor = (
+            db["documents"]
+            .find({"owner_id": owner_id})
+            .sort("created_at", DESCENDING)
+        )
         return [_format_document(doc) for doc in cursor]
     except PyMongoError as exc:
         raise DatabaseError(f"Failed to fetch documents from MongoDB: {exc}") from exc

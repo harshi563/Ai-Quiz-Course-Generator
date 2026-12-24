@@ -3,9 +3,27 @@ import type { QuizAttempt, UserProfile, UserProgress } from "./types";
 const TOKEN_KEY = "learnbridge_auth_token_v1";
 const SESSION_KEY = "learnbridge_current_user_v1";
 const PROGRESS_PREFIX = "learnbridge_progress_v1_";
+const GUEST_ID_KEY = "learnbridge_guest_id_v1";
 
 function emptyProgress(): UserProgress {
   return { completedLessons: {}, quizAttempts: [], generatedIds: [] };
+}
+
+export function getOrCreateGuestId(): string {
+  try {
+    const existing = localStorage.getItem(GUEST_ID_KEY);
+    if (existing && existing.length >= 8) {
+      return existing;
+    }
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(GUEST_ID_KEY, generated);
+    return generated;
+  } catch {
+    return "browser-guest-fallback";
+  }
 }
 
 export function getAuthToken(): string | null {

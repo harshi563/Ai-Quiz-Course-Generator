@@ -1,0 +1,58 @@
+{
+  "students_per_profile": 50,
+  "quizzes_per_student": 20,
+  "random_baseline": {
+    "policy": "random_baseline",
+    "total_simulated_quizzes": 3000,
+    "overall_avg_zpd_reward": 0.588,
+    "overall_target_match_rate_percent": 32.6,
+    "overall_frustration_rate_percent": 29.0,
+    "by_profile": {
+      "Struggling": {
+        "target_difficulty": "Beginner",
+        "avg_zpd_reward": 0.446,
+        "target_match_rate_percent": 30.3,
+        "frustration_rate_percent": 62.9
+      },
+      "Developing": {
+        "target_difficulty": "Intermediate",
+        "avg_zpd_reward": 0.603,
+        "target_match_rate_percent": 33.0,
+        "frustration_rate_percent": 24.2
+      },
+      "Proficient": {
+        "target_difficulty": "Advanced",
+        "avg_zpd_reward": 0.715,
+        "target_match_rate_percent": 34.6,
+        "frustration_rate_percent": 0.0
+      }
+    }
+  },
+  "thompson_bandit": {
+    "policy": "thompson_bandit",
+    "total_simulated_quizzes": 3000,
+    "overall_avg_zpd_reward": 0.793,
+    "overall_target_match_rate_percent": 72.6,
+    "overall_frustration_rate_percent": 15.7,
+    "by_profile": {
+      "Struggling": {
+        "target_difficulty": "Beginner",
+        "avg_zpd_reward": 0.663,
+        "target_match_rate_percent": 59.9,
+        "frustration_rate_percent": 35.6
+      },
+      "Developing": {
+        "target_difficulty": "Intermediate",
+        "avg_zpd_reward": 0.787,
+        "target_match_rate_percent": 75.1,
+        "frustration_rate_percent": 11.6
+      },
+      "Proficient": {
+        "target_difficulty": "Advanced",
+        "avg_zpd_reward": 0.93,
+        "target_match_rate_percent": 82.7,
+        "frustration_rate_percent": 0.0
+      }
+    }
+  }
+}
